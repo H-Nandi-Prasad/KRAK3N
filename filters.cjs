@@ -63,11 +63,58 @@ const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2
   .replace(/\bux\s*\/\s*ui\b/g,'ui ux').replace(/[^\p{L}\p{N}+#]+/gu,' ').trim();
 const internship=/\b(interns?|internships?|apprentice|apprenticeship)\b/i;
 const entry=/\b(new grad(?:uate)?|graduate|junior|trainee|freshers?|entry[- ]level|associate|campus|early career|[a-z]+ I)\b/i;
-function roleMatch(title,query) {
-  const words=norm(query).split(' ').filter(w=>w&&!/^(jobs?|and|or|in|for|the|of|role|position)$/.test(w));
-  const tokens=norm(title).split(' ');
-  return words.length>0&&words.every(w=>tokens.some(t=>t===w||t===w+'s'||w===t+'s'||
-    (w.length>3&&['ing','er','ers','ist','or','ship'].some(s=>w+s===t||t+s===w))));
+// Match the occupation in the title. Only a missing qualifier may come from the posting.
+const words=s=>norm(s).split(' ').filter(w=>w&&!/^(jobs?|and|or|in|for|the|of|role|position)$/.test(w));
+const equivalent=(w,t)=>t===w||t===w+'s'||w===t+'s'||
+  (w.length>3&&['ing','er','ers','ist','or','ship'].some(s=>w+s===t||t+s===w));
+const contains=(tokens,w)=>tokens.some(t=>equivalent(w,t));
+const cyber=/\b(?:cybersecurity|infosec|appsec|(?:information|network|application|cloud|product|endpoint|identity|data|digital workforce|computer|it|software|api|web|infrastructure|email|internet) security|security (?:testing|software|operations|engineering|automation)|malware|threat (?:protection|detection)|penetration testing)\b/;
+function concepts(text,title=false) {
+  const s=norm(text), tokens=s.split(' ');
+  // Keep list punctuation from joining unrelated words into a domain phrase.
+  const phrases=title?s:norm(text.replace(/[,;:|]/g,' boundary '));
+  if(cyber.test(phrases)||(title&&/\bsecurity (?:qa|test|engineer|analyst|architect|researcher)\b/.test(s)&&!/\b(physical|facility|building|site|guard)\b/.test(s)))tokens.push('cybersecurity');
+  if(/\b(quality assurance|quality engineer(?:ing)?|test (?:automation|engineer(?:ing)?)|software test(?:ing|er)?|tester|sdet|testing and automation|automation testing)\b/.test(s))tokens.push('qa');
+  if(tokens.includes('sdet'))tokens.push('engineer');
+  return tokens;
+}
+function titlePlan(title,query){
+  const required=words(query.replace(/\bquality[ -]assurance\b/gi,'qa').replace(/\b(?:infosec|information security)\b/gi,'cybersecurity'));
+  if(!required.length)return null;
+  const tokens=concepts(title,true);
+  if(required.includes('engineer')&&!required.includes('manager')&&tokens.includes('manager')&&!tokens.includes('engineer'))return null;
+  const missing=required.filter(w=>!contains(tokens,w));
+  if(!missing.length){
+    const literal=words(title);
+    return {rank:words(query).every(w=>contains(literal,w))?0:1};
+  }
+  // Never let a generic title or a mention of another team stand in for a role.
+  if(missing.length!==1||required.length<2)return null;
+  const term=missing[0];
+  if(/^(qa|engineers?|developer|manager|intern(ship)?|analyst|designer|specialist|consultant|tester|director|lead|senior|junior|remote|assistant|associate|sdet|fresher|trainee|architect|accountant|recruiter|nurse|teacher|writer|administrator)$/.test(term))return null;
+  if(term==='cybersecurity'&&!tokens.includes('qa')&&required.every(w=>/^(cybersecurity|engineer|intern|manager|analyst|specialist|consultant|senior|junior|lead)$/.test(w)))return null;
+  return {rank:2,term};
+}
+const roleMatch=(title,query)=>titlePlan(title,query)?.rank<2;
+function matchPosting(j,query) {
+  const plan=titlePlan(j.title,query);
+  if(!plan)return null;
+  if(plan.rank===0)return {rank:0};
+  if(plan.rank===1)return {rank:1,reason:'Related title'};
+  let fallback=null;
+  for(const field of [j.skills,j.excerpt,j.jd]){
+    if(!field)continue;
+    for(const line of field.split(/\n+|(?<=[.!?])\s+/)){
+      if(!contains(concepts(line),plan.term))continue;
+      const pos=plan.term==='cybersecurity'?line.search(/cyber[\s-]*security|infosec|appsec|security|malware|threat|penetration/i):line.toLowerCase().indexOf(plan.term);
+      const start=Math.max(0,pos-55);
+      const quote=(start?'…':'')+line.slice(start,start+155).trim()+(line.length>start+155?'…':'');
+      if(plan.term==='cybersecurity'&&!/\b(security testing|security software|threat detection|malware|penetration testing|firewalls?|security tests?|security validation)\b/i.test(line)){
+        fallback??={rank:3,reason:'Industry or product mentioned · '+quote};
+      }else return {rank:2,reason:'In the posting · '+quote};
+    }
+  }
+  return fallback;
 }
 function employment(kind,title='') {
   const text=String(kind||'').replace(/_/g,' ');
@@ -89,6 +136,6 @@ function queryFor(role,type) {
   if(type!=='any')q=q.replace(/\b(interns?|internships?|fresher|full[ -]?time|part[ -]?time|contract(?:or)?)\b/gi,' ').replace(/\s+/g,' ').trim();
   return q||role.trim();
 }
-return {types,parseFilter,range,lakh,advertised,snippetPay,accepts,roleMatch,typeMatch,employment,queryFor};
+return {types,parseFilter,range,lakh,advertised,snippetPay,accepts,roleMatch,titlePlan,matchPosting,typeMatch,employment,queryFor};
 })();
 if(typeof module!=='undefined') module.exports=krakenFilters;

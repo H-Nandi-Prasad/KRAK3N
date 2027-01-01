@@ -1,6 +1,6 @@
 'use strict';
 const {postedFromUrl}=require('./lib.js');
-const {advertised,accepts,roleMatch,employment}=require('./filters.cjs');
+const {advertised,accepts,matchPosting,employment}=require('./filters.cjs');
 const site='https://internshala.com';
 const cache=new Map();
 const active=new Map();
@@ -67,7 +67,7 @@ async function listings(p,cityMatches) {
     const html=await publicPage(path);
     if(!html.includes('internship_list_container')&&!html.includes('individual_internship_')&&!/no (?:matching )?(?:jobs|internships)/i.test(html))
       throw Error('Listing format unavailable');
-    const rows=cards(html).filter(j=>roleMatch(j.title,p.q)&&cityMatches(j.location,p.city));
+    const rows=cards(html).filter(j=>matchPosting(j,p.q)&&cityMatches(j.location,p.city));
     const more=html.includes('/page-'+(page+1)+'/');
     return {rows,more};
   }));

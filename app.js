@@ -217,7 +217,7 @@ function info(j){
 function detail(j){
   preview.innerHTML=put(h`<div class="shead"><div><h2>${j.title}</h2><p>${[j.company,j.location].filter(Boolean).join(' · ')}</p></div><button class="alt" data-act="dismiss">Close</button>
     <div class="row" style="grid-column:1/-1"><button data-act="keep"${new Raw(j.loading?" disabled":"")} data-i="${found.rows.indexOf(j)}">${saved(j)?'View application':'Save job'}</button><a class="btn alt" href="${ext(j.url)}" target="_blank" rel="noopener noreferrer">Open posting ↗</a></div></div>
-    <div class="sbody"><section>${info(j)}<h2>Job description</h2>
+    <div class="sbody"><section>${why(j)}${info(j)}<h2>Job description</h2>
     ${j.loading?h`<p class="busy">Loading from the employer…</p>`:j.jd?h`<pre class="out">${j.jd}</pre>`:h`<p>Open the posting for the full description. You can paste it into a saved job.</p>`}
     ${scamSigns(j.jd).map(s=>h`<small class="warn">Check before applying. This posting ${s}.</small>`)}
     </section>${j.company&&h`<section><h2>About ${j.company}</h2>${companyLookup(j.company)}</section>`}</div>`);
@@ -258,14 +258,25 @@ async function fetchPage(current) {
       const prev=current.reports.find(x=>x.source===r.source);
       if(prev)Object.assign(prev,r);else current.reports.push(r);
     }
+    current.rows.sort((a,b)=>a.match.rank-b.match.rank);
     remember(current);
   }catch{current.error='Search failed. Check the launcher and retry.';}
   finally{current.busy=false;if(S.view==='find'&&current===found)render();}
 }
-const platformName=j=>j.source==='career'?(j.ref?'Greenhouse':safeUrl(j.url)?.hostname==='jobs.lever.co'?'Lever':srcName(j.source)):srcName(j.source);
+function platformName(j){
+  if(j.source!=='career')return srcName(j.source);
+  const host=safeUrl(j.url)?.hostname;
+  if(host==='jobs.smartrecruiters.com')return 'SmartRecruiters';
+  if(host==='jobs.lever.co')return 'Lever';
+  return j.ref?'Greenhouse':srcName(j.source);
+}
+function why(j){
+  return j.match?.reason&&h`<small class="why">${j.match.reason}</small>`;
+}
 function showRow(j,i){
   return h`<li data-i="${i}"><div class="result"><h3><button data-act="peek" data-i="${i}">${j.title}</button></h3>
     <p>${[j.company,j.location].filter(Boolean).join(' · ')}</p>
+    ${why(j)}
     <div class="meta">${j.fresh&&h`<b>New</b>`}${outside(j.sourceUrl||j.url,platformName(j))}${[j.kind,j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div>
     </div><div class="pay-result"><strong>${j.pay||'Pay not listed'}</strong><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></div></li>`;
 }
@@ -289,7 +300,7 @@ function filterResults(){
   for(let i=0;i<f.rows.length;i++){
     const j=f.rows[i], name=platformName(j);
     if(!counts.has(name))counts.set(name,0);
-    if(invalid||!([j.title,j.company,j.location,j.skills].join(' ').toLowerCase().includes(q)))continue;
+    if(invalid||!([j.title,j.company,j.location,j.skills,j.match?.reason].join(' ').toLowerCase().includes(q)))continue;
     if(!krakenFilters.accepts(j.comp,limit)){
       if(!j.comp||j.comp.currency!==limit.currency||(pay.op==='gt'?j.comp.lo:j.comp.hi)==null)missing++;
       continue;
@@ -298,7 +309,7 @@ function filterResults(){
     if(!f.provider||name===f.provider)visible.push(showRow(j,i));
   }
   $('#matches').innerHTML=put(visible);
-  $('#result-count').textContent=visible.length+(visible.length===1?' match':' matches');
+  $('#result-count').textContent=f.busy&&!visible.length?'Searching…':visible.length+(visible.length===1?' match':' matches');
   $('#pay-applied').textContent=invalid?'Check the amount':payString(pay);
   $('#pay-unknown').textContent=missing?missing+' '+(missing===1?'posting omitted':'postings omitted')+' without comparable pay in '+pay.currency+'.':'';
   $('#platform-tabs').innerHTML=put([['',total],...[...counts].sort(([a],[b])=>a.localeCompare(b))].map(([name,n])=>
@@ -309,7 +320,7 @@ function filterResults(){
   noMatches.textContent=invalid?'Enter a non-negative amount with up to two decimals.':
     linksOnly?'Selected boards only offer direct links here. Open one below or include a live feed.':
     f.rows.length?'No postings meet all the selected filters. Try another platform or adjust the amount.':
-    f.next?.length?'No matches on this page. Load more to keep looking.':'No matching postings returned. Try a different keyword, location or job type.';
+    f.next?.length?'No matches in the pages checked so far. Load more or open another board below.':'No matching postings returned by the selected feeds. Other boards may have openings.';
   const save=$('[data-act=pin]');
   if(save){
     save.disabled=invalid;
@@ -360,7 +371,7 @@ function showFind(){
     ${!f.busy&&f.next?.length>0&&h`<button class="alt" data-act="more">Load more</button>`}`}
     </section><aside class="grid">
     ${pinned()}
-    ${f?.reports.some(r=>r.note!=='Direct link only')&&h`<h2>Platform status</h2><ul class="steps report">${f.reports.filter(r=>r.note!=='Direct link only').map(r=>h`<li><b>${srcName(r.source)}</b><span>${r.note||'Checked'}</span></li>`)}</ul>`}
+    ${f?.reports.length>0&&h`<h2>Platform status</h2><ul class="steps report">${f.reports.map(r=>h`<li><b>${srcName(r.source)}</b><span>${r.note||'Checked'}</span></li>`)}</ul>`}
     ${boards.length>0 && h`<h2>Open job boards</h2><small>External searches use your role. Confirm type and pay on the site.</small>
     ${boards.map(s=>h`<a class="btn alt" href="${links[s.id]}" target="_blank" rel="noopener noreferrer">${s.name} ↗</a>`)}`}
     </aside></div>`;
