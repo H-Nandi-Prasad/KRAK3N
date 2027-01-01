@@ -54,7 +54,7 @@ h1,h2,h3,.brand,.big{font-family:system-ui,sans-serif;letter-spacing:-.025em}
 summary{cursor:pointer;font-weight:600;padding:10px 0}
 @media(max-width:420px){nav a{padding:12px 3px;font-size:13px}}
 
-.searchform{display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr auto;gap:12px;align-items:end;margin:20px 0 12px}
+.searchform{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:12px;align-items:end;margin:20px 0 12px}
 .links a{font-size:14px}
 .result{display:grid;gap:6px}
 .result h3{font-size:19px}
@@ -81,3 +81,11 @@ details>summary{list-style-position:inside}
 .research .grid:empty{display:none}
 @media(max-width:920px){.employers{grid-template-columns:1fr}.directory{max-height:205px;overflow:auto}header{gap:8px}nav a{padding-inline:7px}}
 @media(max-width:560px){nav{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding-block:4px}nav a{font-size:13px;padding:9px 2px;min-height:38px}body{padding-bottom:100px}#toast{bottom:108px}}
+
+.payform{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:12px;align-items:end}
+.payform :disabled{opacity:.6;cursor:not-allowed}
+.query-run{margin-top:16px;justify-content:space-between}
+.query-run button{min-width:170px}
+.report li{gap:4px 12px}
+@media(max-width:950px){.payform{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.query-run button{width:100%}.payform input,.payform select{padding-inline:7px}}

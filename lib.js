@@ -58,14 +58,17 @@ const low = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L
 /* Indeed hands out a new short link for the same job each time, so match on the job itself. */
 const same = (a, b) => low(a.title) === low(b.title) && low(a.company) === low(b.company) && !!low(a.company);
 const liveLinks = (role, loc, type, days) => {
-  const q = encodeURIComponent, intern = type === 'intern', r = role + (intern && !/intern/i.test(role) ? ' intern' : '');
+  const q = encodeURIComponent, intern = type === 'intern';
+  const extra=({full:'full time',part:'part time',contract:'contract',intern:'intern',fresher:'fresher'})[type]||'';
+  const r=role+(extra&&!role.toLowerCase().includes(extra)?' '+extra:'');
+  const jt=({full:'F',part:'P',contract:'C',intern:'I'})[type];
   return {
-    linkedin: `https://www.linkedin.com/jobs/search/?keywords=${q(r)}&location=${q(loc)}&f_TPR=r${days * 86400}${type==='any'?'':'&f_E='+(intern?1:2)}&sortBy=DD`,
-    naukri: `https://www.naukri.com/${slug(role)}${intern && !/intern/i.test(role) ? '-internship' : ''}-jobs-in-${slug(loc)}?jobAge=${days}${type==='fresher' ? '&experience=0' : ''}`,
+    linkedin: `https://www.linkedin.com/jobs/search/?keywords=${q(r)}&location=${q(loc)}&f_TPR=r${days * 86400}${jt?'&f_JT='+jt:type==='fresher'?'&f_E=2':''}&sortBy=DD`,
+    naukri: `https://www.naukri.com/${slug(intern?r.replace(/intern$/i,'internship'):r)}-jobs${loc?'-in-'+slug(loc):''}?jobAge=${days}${type==='fresher' ? '&experience=0' : ''}`,
     indeed: `https://in.indeed.com/jobs?q=${q(r)}&l=${q(loc)}&sort=date&fromage=${days}`,
-    internshala: type==='any' ? 'https://internshala.com/jobs/keywords-'+q(role)+'/' : intern ? `https://internshala.com/internships/keywords-${q(role)}/` : `https://internshala.com/fresher-jobs/keywords-${q(role)}/`,
-    unstop: intern ? 'https://unstop.com/internships' : 'https://unstop.com/jobs',
-    career: `https://www.google.com/search?q=${q(`${role} ${intern ? 'intern' : type === 'any' ? '' : 'fresher'} ${loc} (site:greenhouse.io OR site:lever.co OR site:myworkdayjobs.com OR site:ashbyhq.com)`)}&tbs=qdr:${days <= 1 ? 'd' : days <= 7 ? 'w' : 'm'}`,
+    internshala: !intern&&type!=='fresher' ? 'https://internshala.com/jobs/keywords-'+q(role)+'/' : intern ? `https://internshala.com/internships/keywords-${q(role)}/` : `https://internshala.com/fresher-jobs/keywords-${q(role)}/`,
+    unstop: 'https://unstop.com/'+(intern?'internships':'jobs')+'?searchTerm='+q(r),
+    career: `https://www.google.com/search?q=${q(`${r} ${loc} (site:greenhouse.io OR site:lever.co OR site:myworkdayjobs.com OR site:ashbyhq.com)`)}&tbs=qdr:${days <= 1 ? 'd' : days <= 7 ? 'w' : 'm'}`,
   };
 };
 /* Common signs of a fake internship. */

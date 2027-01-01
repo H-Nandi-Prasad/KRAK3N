@@ -1,4 +1,6 @@
 'use strict';
+const filters=require('./filters.cjs');
+const internshala=require('./internshala.cjs');
 const {sourceById,isPosting,parseTitle,postedFromUrl,canon}=require('./lib.js');
 const https = value => {
   try { const u=new URL(value);return u.protocol==='https:' && !u.username && !u.password ? u.href : ''; }
@@ -11,14 +13,12 @@ const plain = (value,n=30000) => String(value??'').slice(0,150000)
   .replace(/[ \t]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,n);
 const timestamp = x => Date.parse(x)||null;
 const clean = s => String(s||'').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}+#]+/gu,' ').trim();
-const intern = /\b(interns?|internship|apprentice|apprenticeship)\b/i;
-const entry = /\b(new grad(?:uate)?|graduate|junior|trainee|fresher|entry[- ]level|associate|campus|early career|[a-z]+ I)\b/i;
 function matches(title,q,type) {
-  if (type==='intern' && !intern.test(title)) return false;
-  if (type==='fresher' && (!entry.test(title)||intern.test(title))) return false;
-  const words=clean(q).split(' ').filter(w=>w&&!/^(intern|internship|fresher|entry|level|jobs?|and|or|in|for|the|of)$/.test(w));
-  return words.every(word=>clean(title).split(' ').some(t=>t===word || (word.length>3 && t.startsWith(word))));
+  return filters.roleMatch(title,q)&&filters.typeMatch({title},type);
 }
+const jobTypes={full:'Full Time',part:'Part Time',intern:'Intern',contract:'Contractor'};
+const indiaTypes={full:'full-time',part:'part-time',intern:'internship'};
+const cityMatches=(name,city)=>!city||(/^remote$/i.test(city)&&/work from home|remote/i.test(name))||(' '+alias(name)+' ').includes(' '+alias(city)+' ');
 const employers=['rubrik','stripe','mongodb','okta','groww','twilio','zscaler','databricks','netskope','celonis','samsara'];
 const cities=/\b(india|bengaluru|bangalore|mumbai|delhi|pune|chennai|gurgaon|gurugram|hyderabad|noida|kolkata|ahmedabad|kochi|indore|jaipur|chandigarh|coimbatore)\b/i;
 const alias=s=>clean(s).replace(/bengaluru/g,'bangalore').replace(/gurugram/g,'gurgaon');
@@ -40,23 +40,24 @@ async function json(url,options={},ttl=0) {
 }
 const post=(op,args)=>json(api+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args)});
 async function india(p) {
-  const data=await post('search_jobs',{query:p.q,page:p.page,...(p.city&&{city:p.city}),...(p.type==='intern'&&{type:'internship'})});
-  const rows=data.results.filter(j=>p.type!=='fresher'||(!intern.test(j.title)&&(/^0\b/.test(j.experienceYears)||entry.test(j.title)))).map(j=>({
+  const data=await post('search_jobs',{query:p.q,page:p.page,...(p.city&&{city:p.city}),...(indiaTypes[p.type]&&{type:indiaTypes[p.type]})});
+  const rows=data.results.map(j=>({
     source:'youth',ref:String(j.id),title:j.title,company:j.company,location:j.city,kind:j.type,
-    pay:j.salaryLakhsPerYear ? j.salaryLakhsPerYear+' lakh INR / year':'',skills:plain(j.skills,800),
+    comp:filters.lakh(j.salaryLakhsPerYear),pay:j.salaryLakhsPerYear ? j.salaryLakhsPerYear+' lakh INR / year':'',skills:plain(j.skills,800),
     experience:j.experienceYears,postedAt:timestamp(j.posted),url:j.url
   }));
   return {rows,more:data.hasMore};
 }
 async function remote(p) {
   const query=new URLSearchParams({q:p.q,page:p.page,...(p.country&&{country:p.country}),
-    ...(p.type==='intern'&&{employment_type:'Intern'}),...(p.type==='fresher'&&{seniority:'Entry-level'})});
+    ...(jobTypes[p.type]&&{employment_type:jobTypes[p.type]}),...(p.type==='fresher'&&{seniority:'Entry-level'})});
   const data=await json('https://himalayas.app/jobs/api/search?'+query);
   const rows=data.jobs.filter(j=>!j.expiryDate||j.expiryDate*1000>Date.now()).map(j=>({
     source:'himalayas',title:j.title,company:j.companyName,kind:j.employmentType,
     companyUrl:'https://himalayas.app/companies/'+encodeURIComponent(j.companySlug),
     location:'Remote · '+(j.locationRestrictions?.length?j.locationRestrictions.slice(0,4).join(', ')+(j.locationRestrictions.length>4?' + more':''):'Worldwide'),
-    pay:j.minSalary||j.maxSalary ? [j.currency,[j.minSalary,j.maxSalary].filter(Boolean).join(' – '),j.salaryPeriod].filter(Boolean).join(' '):'',
+    comp:filters.range(j.currency,j.salaryPeriod,j.minSalary,j.maxSalary),
+    pay:j.minSalary!=null||j.maxSalary!=null ? [j.currency,(j.minSalary==null?'up to ':j.maxSalary==null?'from ':'')+[j.minSalary,j.maxSalary].filter(n=>n!=null).join(' – '),j.salaryPeriod].filter(Boolean).join(' '):'',
     jd:plain(j.description||j.excerpt),experience:(j.seniority||[]).join(', '),updatedAt:j.pubDate*1000,
     expires:j.expiryDate*1000||null,sourceUrl:https(j.guid),url:j.applicationLink
   }));
@@ -67,47 +68,73 @@ async function career(p) {
     const data=await json(gh+board+'/jobs',{},600000);
     return data.jobs.filter(j=>{
       const loc=j.location?.name||'';
-      if(p.city ? !alias(loc).includes(alias(p.city)) : p.country && !(p.country==='India'?cities.test(loc):alias(loc).includes(alias(p.country))))return false;
+      if(p.city ? !cityMatches(loc,p.city) : p.country && !(p.country==='India'?cities.test(loc):alias(loc).includes(alias(p.country))))return false;
       return matches(j.title,p.q,p.type);
     }).map(j=>({title:j.title,company:j.company_name||board,url:j.absolute_url,location:j.location.name,
       source:'career',postedAt:timestamp(j.first_published),ref:board+'/'+j.id,deadline:j.application_deadline?.slice(0,10)||''}));
   }));
-  const failed=results.filter(r=>r.status==='rejected').length;
-  if(failed===employers.length) throw Error('Employer feeds unavailable');
-  return {rows:results.flatMap(r=>r.value||[]).slice(0,150),note:failed?failed+' employer feeds unavailable':''};
+  let failed=results.filter(r=>r.status==='rejected').length;
+  const lever=await Promise.allSettled(['paytm','meesho','cred'].map(async board=>{
+    const jobs=await json('https://api.lever.co/v0/postings/'+board+'?mode=json',{},600000);
+    return jobs.filter(j=>filters.roleMatch(j.text,p.q)).map(j=>({
+      source:'career',company:({paytm:'Paytm',meesho:'Meesho',cred:'CRED'})[board],title:j.text,
+      location:(j.categories?.allLocations||[]).join(', ')||j.categories?.location||'',
+      url:j.hostedUrl,kind:j.categories?.commitment||'',jd:plain(j.descriptionPlain||j.description),
+      postedAt:j.createdAt||null
+    })).filter(j=>p.city?cityMatches(j.location,p.city):!p.country||(p.country==='India'?cities.test(j.location):alias(j.location).includes(alias(p.country))));
+  }));
+  if(failed===employers.length&&lever.every(r=>r.status==='rejected'))throw Error('Employer feeds unavailable');
+  results.push(...lever);failed+=lever.filter(r=>r.status==='rejected').length;
+  return {rows:results.flatMap(r=>r.value||[]).filter(j=>filters.typeMatch(j,p.type)).slice(0,150),note:failed?failed+' employer feeds unavailable':''};
 }
 async function boardSearch(id,p,key) {
   const platform=sourceById(id);
-  const site=id==='internshala'?'site:internshala.com':id==='unstop'?'site:unstop.com':platform.site;
-  const args=new URLSearchParams({q:[site,p.q,p.city,p.country,p.type==='intern'?'internship':p.type==='fresher'?'fresher':''].filter(Boolean).join(' '),count:'20',freshness:'pm'});
+  const site=id==='unstop'?'site:unstop.com':platform.site;
+  const args=new URLSearchParams({q:[site,p.q,p.city,p.country,p.type==='fresher'?'fresher':jobTypes[p.type]||''].filter(Boolean).join(' '),count:'20',freshness:'pm'});
   const data=await json('https://api.search.brave.com/res/v1/web/search?'+args,{headers:{'X-Subscription-Token':key}});
   const rows=(data.web?.results||[]).filter(j=>isPosting(j.url,id)).map(j=>({
-    ...parseTitle(plain(j.title,250),id),url:j.url,source:id,excerpt:plain(j.description,800),postedAt:postedFromUrl(j.url)
+    ...filters.snippetPay(plain(j.description,800)),...parseTitle(plain(j.title,250),id),url:j.url,source:id,excerpt:plain(j.description,800),postedAt:postedFromUrl(j.url),
+    kind:jobTypes[filters.employment(plain(j.description,800),plain(j.title,250))]||''
   }));
   return {rows};
 }
 async function search(input,key) {
-  const role=plain(input.role,100),type=['intern','fresher','any'].includes(input.type)?input.type:'any';
+  const role=plain(input.role,100),type=input.type??'any';
+  if(!filters.types.includes(type))throw Error('Invalid employment type');
   const country=/^(in|india)$/i.test(input.country)?'India':plain(input.country,64),city=plain(input.city,64);
-  const q=type==='any'?role:role.replace(/\b(internship|intern|fresher)\b/gi,'').trim()||role;
+  const q=filters.queryFor(role,type);
+  const filter=filters.parseFilter(input);
   if(!q||!Array.isArray(input.sources))throw Error('Invalid query');
-  const p={q,type,city,country,page:Math.min(50,Math.max(1,parseInt(input.page)||1))};
+  const p={q,type,city,country,filter,internCursor:/^\d{1,2}:\d{1,2}$/.test(input.internCursor)?input.internCursor:null,page:Math.min(50,Math.max(1,parseInt(input.page)||1))};
   const tasks=[],out={rows:[],reports:[],next:[]};
   const run=(source,fn)=>tasks.push((async()=>{
     try {
       const result=await fn();
-      const rows=result.rows.filter(j=>https(j.url)&&j.title).map(j=>({...j,title:plain(j.title,240),company:plain(j.company,160),location:plain(j.location,180)}));
+      const candidates=result.rows.filter(j=>https(j.url)&&j.title&&(!j.expires||j.expires>Date.now())&&
+        (!j.deadline||j.deadline>=new Date().toISOString().slice(0,10))&&filters.roleMatch(j.title,q)&&filters.typeMatch(j,type))
+        .filter(j=>!city||cityMatches(j.location,city))
+        .map(j=>({...j,title:plain(j.title,240),company:plain(j.company,160),location:plain(j.location,180)}));
+      const rows=candidates.filter(j=>filters.accepts(j.comp,filter));
+      const unknown=filter?candidates.filter(j=>!j.comp||j.comp.currency!==filter.currency).length+(result.unknown||0):0;
+      if(result.internCursor)out.internCursor=result.internCursor;
       out.rows.push(...rows);if(result.more && p.page<50)out.next.push(source);
-      out.reports.push({source,count:rows.length,note:result.note||''});
+      out.reports.push({source,count:rows.length,unknown,note:result.note||''});
     } catch {out.reports.push({source,note:'Unavailable. Retry later.',failed:true});}
   })());
   const use=s=>input.sources.includes(s);
   if(use('youth') && (!country||country==='India'))run('youth',()=>india(p));
   else if(use('youth'))out.reports.push({source:'youth',note:'India only'});
-  if(use('himalayas'))run('himalayas',()=>remote(p));
+  if(use('himalayas')){
+    if(!city||/^remote$/i.test(city))run('himalayas',()=>remote(p));
+    else out.reports.push({source:'himalayas',note:'Remote only · clear City to include'});
+  }
+  if(use('internshala')){
+    if(!country||country==='India')run('internshala',()=>internshala.listings(p,cityMatches));
+    else out.reports.push({source:'internshala',note:'India only'});
+  }
   if(use('career')&&p.page===1)run('career',()=>career(p));
   let offset=0;
-  for(const id of ['linkedin','naukri','indeed','internshala','unstop'])if(use(id)&&p.page===1){
+  for(const id of ['linkedin','naukri','indeed','unstop'])if(use(id)&&p.page===1){
     if(!key)out.reports.push({source:id,note:'Direct link only'});
     else{
       const wait=offset++*1150;
@@ -120,6 +147,10 @@ async function search(input,key) {
   return out;
 }
 async function details({source,ref}) {
+  if(source==='internshala'){
+    const {jd,deadline}=await internshala.details(ref);
+    return {jd,deadline};
+  }
   if(source==='youth' && /^\d{1,12}$/.test(ref)){
     const data=await post('get_job',{job_id:Number(ref)});
     if(String(data.id)!==ref)throw Error('No listing');

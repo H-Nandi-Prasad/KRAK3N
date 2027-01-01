@@ -13,7 +13,7 @@ On other systems, run `node server.cjs` from this folder and open the same addre
 ## Daily use
 
 - **Today** shows saved roles, follow-ups and interviews. Marking a job Applied sets a follow-up using the interval in Setup. Use Done to record a completed follow-up or In 3 days to postpone it.
-- **Find** searches by role or keyword. Choose All jobs, Internships or Entry level, add a country or city and click Search jobs. Select Details to see the listing, then Save job to track it. External sites may need additional filters.
+- **Find** starts with the search form. Choose All jobs, Internship, Full-time, Part-time, Contract or Entry level, enter a role and optionally set country, city and pay. Select Search jobs to retrieve live postings. No job list, CSV, résumé, account or AI service is required. Use Details to inspect an opening, then Save job to track it.
 - **Save this search** remembers the submitted role, location, job type and sources. Choose a saved search to rerun it. New labels compare the results with up to 1,500 recently seen posting identifiers per search. Searches run when you request them.
 - **Companies** groups saved roles by employer name. Review tracked postings, locations and skills, save private notes or a website, and open the source profile. Look up on Wikipedia sends only the name to [Wikipedia](https://en.wikipedia.org/) and shows possible matches with attribution. Independently check the identity of the employer. Matching names can refer to different businesses.
 - **Add a job** saves a posting you choose. Use **Applications** to update the status, enter a deadline, edit notes or schedule an interview. Submit applications on the employer's site.
@@ -22,11 +22,21 @@ On other systems, run `node server.cjs` from this folder and open the same addre
 
 ## Finding work
 
-The local server queries [Youth4work](https://blogs.youth4work.com/knowledgebase/free-jobs-api-india/) for India, [Himalayas](https://himalayas.app/api) for remote roles by country, and a selection of employer [Greenhouse feeds](https://docs.greenhouse.io/job-board.html). No key or AI model is required for these sources. Upstream services receive your search parameters or the requested posting ID. The employer feed list is in `search.cjs`. Employer results match titles and location text, so coverage varies. Job boards may return related roles. Confirm the employer, terms and availability on the original page.
+### Pay and role filters
 
-LinkedIn, Naukri, Indeed, Internshala and Unstop are available as direct links. For optional in-app lookup, set the server environment variable `BRAVE_SEARCH_API_KEY` and restart Kraken. Use a [Brave Search API](https://api-dashboard.search.brave.com/documentation/services/web-search) plan suitable for your use. Each selected board uses one web search request per search. This looks for indexed single-posting URLs from the past month. It cannot guarantee results or access signed-in job boards. No key is included. Never paste one into the source code.
+Choose **Greater than** or **Less than**, then enter the amount as a number. Select monthly, yearly or lakhs per year (INR only). For example, ₹3 lakh per year equals ₹25,000 per month. With a strict comparison, the entire advertised range must qualify. A ₹10,000–15,000 monthly stipend does not qualify for either side of ₹12,000. Missing pay, unknown periods and different currencies are excluded while filtering. Kraken does not convert currencies. Published figures may be gross compensation or stipends. Check the source for payment conditions.
 
-Run `node --test tests/search.test.cjs` for offline checks.
+Kraken checks the title against the role even if the provider returns related jobs. Choosing a job type narrows the results to openings with evidence of that type. The entry-level filter uses title or experience indicators. A city restricts results to matching location labels. Clear City for remote vacancies. Searches are live, so an internet connection is required. Tracking works offline.
+
+### Sources
+
+- [Internshala](https://internshala.com/) public search results provide internship stipends and annual job salaries. When employment type matters, Kraken checks up to six relevant job detail pages at a time for structured employment metadata. Use **Load more** to continue. Listings may be unavailable if page formats or access change.
+- [Youth4work](https://blogs.youth4work.com/knowledgebase/free-jobs-api-india/) covers India. [Himalayas](https://himalayas.app/api) covers remote roles by country. Selected employers publish listings on [Greenhouse](https://docs.greenhouse.io/job-board.html) and [Lever](https://github.com/lever/postings-api). Available locations and posted compensation depend on each provider.
+- LinkedIn, Naukri, Indeed and Unstop open as external job searches. Their filters can differ from Kraken's. For optional indexed results, set the server environment variable `BRAVE_SEARCH_API_KEY` and restart Kraken. Each selected external board uses one [Brave Web Search](https://api-dashboard.search.brave.com/documentation/services/web-search) request per search. Only single-posting URLs are eligible. The web index can miss openings or return expired ones. No secret is included. Do not put keys into Git.
+
+Search providers receive role, location and type where supported, or a posting identifier for detail lookups. Kraken compares pay locally. Your notes, saved applications, résumé files and backups are not search inputs. Check each posting and employer before sharing personal information. Coverage is partial and the source can close a listing after it has been retrieved.
+
+Run `node --test` for offline checks.
 
 ## Backups and privacy
 

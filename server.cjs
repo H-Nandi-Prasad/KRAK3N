@@ -71,7 +71,8 @@ const server = http.createServer(async (req,res) => {
     res.setHeader('Content-Type',types[path.extname(file)] + '; charset=utf-8');
     end(200,fs.readFileSync(path.join(__dirname,file)));
   } catch (error) {
-    console.error('Local file error',error.code || error.name);
+    if(req.url==='/search'&&error.message?.startsWith('Invalid '))return end(400);
+    console.error('Local request error',error.code || error.name);
     end(500);
   }
 });

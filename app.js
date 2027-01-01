@@ -18,9 +18,30 @@ const copy = async t => { try { await navigator.clipboard.writeText(t); toast('C
 /* ---------- state ---------- */
 const STAGES = [['saved', 'To apply'], ['applied', 'Applied'], ['interview', 'Test or interview'], ['offer', 'Offer'], ['closed', 'Closed']];
 const stageName = id => STAGES.find(s => s[0] === id)?.[1] || id;
-const TYPES = {any:'All jobs', intern:'Internships', fresher:'Entry level'};
+const TYPES = {any:'All jobs',intern:'Internship',full:'Full-time',part:'Part-time',contract:'Contract',fresher:'Entry level'};
+const OPS = {any:'Any amount',gt:'Greater than',lt:'Less than'};
+const PERIODS = {monthly:'Per month',annual:'Per year',lpa:'Lakhs per year'};
+const MONEY = {INR:'INR · ₹',USD:'USD · $',EUR:'EUR · €',GBP:'GBP · £',CAD:'CAD',AUD:'AUD'};
+const payFields=['op','amount','currency','period'];
+const payDefaults={op:'any',amount:'',currency:'INR',period:'monthly'};
+function payString(p){
+  if(!p.op||p.op==='any')return '';
+  return [OPS[p.op],p.currency,Number(p.amount).toLocaleString(p.currency==='INR'?'en-IN':'en-US'),PERIODS[p.period]?.toLowerCase()].join(' ');
+}
+function updatePay(){
+  if(!$('#f-op'))return;
+  const off=$('#f-op').value==='any';
+  const type=$('#f-type').value;
+  $('#pay-name').textContent=type==='intern'?'Stipend':type==='any'?'Salary or stipend':'Salary';
+  for(const k of ['amount','currency','period'])$('#f-'+k).disabled=off;
+  $('#f-amount').required=!off;
+  const lpa=$('#f-currency').value==='INR';
+  $('#f-period').querySelector('option[value=lpa]').disabled=!lpa;
+  if(!lpa&&$('#f-period').value==='lpa')$('#f-period').value='annual';
+  $('#pay-help').textContent=off?'Choose a comparison to filter by pay.':'The entire pay range must qualify. Unlisted pay and other currencies are excluded.';
+}
 const VIEWS = { today: 'Today', find: 'Find', track: 'Applications', companies:'Companies', resumes: 'Resumes', setup: 'Setup' };
-const BASE = { name: '', about: '', role: '', location: 'India', city:'', type: 'any', target: 10, followDays: 7, sources: SOURCES.map(s => s.id) };
+const BASE = { ...payDefaults, name: '', about: '', role: '', location: 'India', city:'', type: 'any', target: 10, followDays: 7, sources: SOURCES.map(s => s.id) };
 const S = { searches:[],companies:[],company:'',companyFilter:'',jobs: [], resumes: [], me: { ...BASE }, view: '', stage: 'all', trackRole: '', q: '', open: '', busy: {}, sure: '', ready: false };
 const job = id => S.jobs.find(j => j.id === id);
 const resume = id => S.resumes.find(r => r.id === id) || S.resumes.find(r => r.id === S.me.resumeId) || S.resumes[0];
@@ -110,12 +131,12 @@ async function research(button){
   }catch{results.textContent='The lookup service is unavailable. Use Search directly to open Wikipedia.';}
   finally{button.disabled=false;}
 }
-const sameQuery=(a,b)=>['role','location','city','type'].every(k=>a[k]===b[k]) && a.sources.join()===b.sources.join();
+const sameQuery=(a,b)=>['role','location','city','type'].every(k=>a[k]===b[k]) && a.sources.join()===b.sources.join() && payString(a)===payString(b);
 function pinned(){
   return h`<div class="grid">
     ${found&&!found.busy&&h`<div><button class="alt" data-act="pin">${S.searches.some(s=>sameQuery(s,found.query))?'Remove saved search':'Save this search'}</button></div>`}
     ${S.searches.length>0&&h`<h2>Saved searches</h2><small>Choose a search to run it again. New marks results you have not seen in that saved search.</small>
-    ${S.searches.map((p,i)=>h`<div class="saved-query"><button class="alt" data-act="repeat" data-i="${i}"><b>${p.role}</b><small>${[TYPES[p.type],p.city,p.location].filter(Boolean).join(' · ')}</small></button><button class="link" data-act="unpin" data-i="${i}" aria-label="Remove search for ${p.role}">Remove</button></div>`)}`}
+    ${S.searches.map((p,i)=>h`<div class="saved-query"><button class="alt" data-act="repeat" data-i="${i}"><b>${p.role}</b><small>${[TYPES[p.type],p.city,p.location,payString(p)].filter(Boolean).join(' · ')}</small></button><button class="link" data-act="unpin" data-i="${i}" aria-label="Remove search for ${p.role}">Remove</button></div>`)}`}
   </div>`;
 }
 function remember(current){
@@ -150,7 +171,10 @@ const extras={
   unpin:e=>{S.searches.splice(Number(e.dataset.i),1);persist();render();},
   repeat:e=>{
     if(found?.busy)return toast('Wait for this search to finish.');
-    const {role,type,city,location,sources}=S.searches[e.dataset.i];
+    const pin={...payDefaults,...S.searches[e.dataset.i]};
+    const {role,type,city,location,sources}=pin;
+    for(const k of payFields)$('#f-'+k).value=pin[k];
+    updatePay();
     for(const [k,v] of Object.entries({role,type,city,loc:location}))$('#f-'+k).value=v;
     for(const box of document.querySelectorAll('input[name=platform]'))box.checked=sources.includes(box.value);
     scrollTo(0,0);return runSearch();
@@ -180,7 +204,7 @@ function info(j){
   </div>
   ${conflict&&h`<p class="warn">The description names ${named}, while the listing shows ${j.company}. Verify the employer before applying.</p>`}
   ${j.skills && h`<p><b>Skills</b> · ${j.skills}</p>`}
-  ${j.excerpt && h`<p>${j.excerpt}</p><small>Search excerpt. Check the original listing.</small>`}
+  ${j.excerpt && h`<p>${j.excerpt}</p><small>Posting excerpt. Check the original listing.</small>`}
   ${j.how && h`<small>${j.how}</small>`}
   ${j.company && h`<div class="row links">${outside(j.website,'Employer website')}${outside(j.companyUrl,'Company profile')}${outside('https://www.linkedin.com/search/results/companies/?keywords='+encodeURIComponent(j.company),'Find on LinkedIn')}${outside('https://www.google.com/search?q='+encodeURIComponent(j.company+' careers'),'Research '+j.company)}</div>`}`;
 }
@@ -197,8 +221,12 @@ async function runSearch(){
   const role=$('#f-role').value.trim(), location=$('#f-loc').value.trim(), city=$('#f-city').value.trim(), type=$('#f-type').value;
   const sources=[...document.querySelectorAll('input[name=platform]:checked')].map(e=>e.value);
   if(!role||!sources.length)return toast('Enter a role and choose at least one source.');
-  const query={role,location,city,type,sources,discoveryVersion:1};
-  for(const id of ['f-role','f-city','f-loc','f-type'])delete $('#'+id).dataset.t;
+  const pay=Object.fromEntries(payFields.map(k=>[k,$('#f-'+k).value]));
+  if(pay.op==='any')pay.amount='';
+  else if(!$('#f-amount').reportValidity())return;
+  else pay.amount=String(Number(pay.amount));
+  const query={role,location,city,type,sources,...pay,discoveryVersion:2};
+  for(const id of ['f-role','f-city','f-loc','f-type',...payFields.map(k=>'f-'+k)])delete $('#'+id).dataset.t;
   for(const box of document.querySelectorAll('input[name=platform]'))delete box.dataset.t;
   const current=found={query,rows:[],reports:[],page:0,busy:true};
   saveMe(query);
@@ -207,14 +235,21 @@ async function runSearch(){
 async function fetchPage(current) {
   current.busy=true;current.error='';render();
   try{
-    const {role,location,city,type,sources}=current.query;
-    const data=await request('search',{role,country:location,city,type,sources:current.next||sources,page:current.page+1});
+    const {role,location,city,type,sources,op,currency,amount,period}=current.query;
+    const data=await request('search',{role,country:location,city,type,op,currency,amount,period,sources:current.next||sources,page:current.page+1,internCursor:current.internCursor});
     if(current!==found)return;
     current.page++;
-    current.next=data.next;
+    current.next=data.next;current.internCursor=data.internCursor;
     const seen=new Set(current.rows.map(j=>canon(j.url)));
     for(const j of data.rows)if(!seen.has(canon(j.url))) {current.rows.push(j);seen.add(canon(j.url));}
-    current.reports.push(...data.reports);
+    for(const r of data.reports){
+      const prev=current.reports.find(x=>x.source===r.source);
+      if(prev){
+        prev.count=(prev.count||0)+(r.count||0);
+        prev.unknown=(prev.unknown||0)+(r.unknown||0);
+        prev.note=r.note||prev.note;
+      } else current.reports.push(r);
+    }
     remember(current);
   }catch{current.error='Search failed. Check the launcher and retry.';}
   finally{current.busy=false;if(S.view==='find'&&current===found)render();}
@@ -232,33 +267,45 @@ function filterResults(){
 }
 function showFind(){
   const m=S.me, links=liveLinks(m.role,m.city||m.location,m.type,30);
+  const unknown=found?.reports.reduce((n,r)=>n+(r.unknown||0),0)||0;
   const boards=m.role?SOURCES.filter(x=>m.sources.includes(x.id)&&links[x.id]):[];
   const selected=id=>new Raw(m.sources.includes(id)?' checked':'');
   const f=found, rows=f?.rows||[];
+  const linksOnly=f?.reports.length>0&&f.reports.every(r=>r.note==='Direct link only');
   return h`<section class="field band"><h1>Find jobs</h1>
     <form data-sub="search">
     <div class="searchform"><label>Role or keyword<input id="f-role" maxlength="100" autocomplete="off" required placeholder="e.g. Graphic designer" value="${m.role}"></label>
-    <label>Job type<select id="f-type">${opts(TYPES,m.type)}</select></label>
+    <label>Job type<select id="f-type" data-chg="pay">${opts(TYPES,m.type)}</select></label>
     <label>Country<input id="f-loc" maxlength="64" placeholder="Any country" value="${m.location}"></label>
     <label>City (optional)<input id="f-city" maxlength="64" value="${m.city||''}"></label>
+    </div>
+    <div class="payform">
+      <label><span id="pay-name">Salary or stipend</span><select id="f-op" data-chg="pay">${opts(OPS,m.op)}</select></label>
+      <label>Amount<input type="number" min="0" max="9999999999" step="0.01" id="f-amount" inputmode="decimal" placeholder="10,000" value="${m.amount}"></label>
+      <label>Currency<select id="f-currency" data-chg="pay">${opts(MONEY,m.currency)}</select></label>
+      <label>Pay period<select id="f-period">${opts(PERIODS,m.period)}</select></label>
+    </div>
+    <div class="row query-run"><small id="pay-help"></small>
     <button ${new Raw(f?.busy?'disabled':'')}>${f?.busy?'Searching…':'Search jobs'}</button></div>
     <details><summary>Choose sources · ${m.sources.length} selected</summary><div class="stat">${SOURCES.map(s=>h`<label class="ck"><input type="checkbox" name="platform" data-chg="platform" value="${s.id}"${selected(s.id)}>${s.name}</label>`)}</div></details>
-    <small>Youth4work covers India. Himalayas shows remote jobs by country. Employer feeds use the city or country you enter.</small></form></section>
+    <small>Internshala and Youth4work cover India. Leave City blank to include remote jobs from Himalayas.</small></form></section>
     <div class="band split"><section class="grid">
-    ${!f?h`<h2>Search by role</h2><p>Choose a role and select Search jobs. Open any result to see its details, then save the ones you want to track.</p>`:h`
+    ${!f?h`<h2>Search by role</h2><p>Enter a role and select Search jobs. No résumé or job list is needed. Open any result to see its details, then save the ones you want to track.</p>`:h`
     <h2>${f.query.role} · <span id="result-count">${rows.length} ${rows.length===1?'match':'matches'}</span></h2>
+    <div class="meta">${[TYPES[f.query.type],f.query.city,f.query.location,payString(f.query)].filter(Boolean).map(x=>h`<span>${x}</span>`)}</div>
+    ${unknown>0&&h`<small>${unknown} ${unknown===1?'posting had':'postings had'} no comparable pay in ${f.query.currency}.</small>`}
     ${f.error&&h`<p class="warn">${f.error}</p>`}
     ${rows.length>0&&h`<div class="g2"><label>Filter results<input id="filter-results" value="${f.filter||''}" type="search" placeholder="Company, location or skill"></label><label>Source<select id="provider-filter" data-chg="filter">${opts({'':'All sources',...Object.fromEntries(rows.map(j=>[j.source,srcName(j.source)]))},f.provider||'')}</select></label></div>`}
     <ul class="list" id="matches">${rows.map((j,i)=>h`<li data-i="${i}"><div class="result"><h3><button data-act="peek" data-i="${i}">${j.title}</button></h3><p>${[j.company,j.location].filter(Boolean).join(' · ')}</p>
-      <div class="meta">${j.fresh&&h`<b>New</b>`}${outside(j.sourceUrl||j.url,srcName(j.source))}${[j.kind,j.pay,j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div></div><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></li>`)}</ul>
-    ${f.busy?h`<p role="status" class="busy">Checking sources…</p>`:!rows.length&&h`<p>Nothing to show for these filters. Try a shorter keyword, All jobs or another location. Check source availability on this page.</p>`}
+      <div class="meta">${j.fresh&&h`<b>New</b>`}${outside(j.sourceUrl||j.url,srcName(j.source))}${[j.kind,j.pay||'Pay not listed',j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div></div><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></li>`)}</ul>
+    ${f.busy?h`<p role="status" class="busy">Checking sources…</p>`:!rows.length&&h`<p>${linksOnly?'These boards open on their own sites. Choose Internshala, Youth4work, Himalayas or company career pages to see results here.':f.next?.length?'No matches yet. Load more results or adjust the filters.':'No matches on these pages. Try a shorter role, a different type or a wider location.'}</p>`}
     ${!f.busy&&f.next?.length>0&&h`<button class="alt" data-act="more">Load more</button>`}`}
     </section><aside class="grid">
     ${pinned()}
-    ${boards.length>0 && h`<h2>Search other sites</h2><small>External links use your last submitted search. Verify the filters and date on each site.</small>
+    ${boards.length>0 && h`<h2>Search other sites</h2><small>These open the job boards directly. Confirm the role, type and pay on each site.</small>
     ${boards.map(s=>h`<a class="btn alt" href="${links[s.id]}" target="_blank" rel="noopener noreferrer">${s.name} ↗</a>`)}`}
     ${f?.reports.length>0&&h`<h2>Sources checked</h2><ul class="steps report">${f.reports.map(r=>h`<li><b>${srcName(r.source)}</b><span>${[r.count,r.note].filter(x=>x||x===0).join(' · ')}</span></li>`)}</ul>`}
-    <small>In-app job board results require a Brave Search API key. See Setup. Employer feeds and public job APIs work without a key.</small></aside></div>`;
+    <small>Internshala, Youth4work, Himalayas and employer feeds work without a key. Other boards open as links unless optional indexed search is configured.</small></aside></div>`;
 }
 const findActions={
   more:()=>fetchPage(found),
@@ -270,7 +317,7 @@ const findActions={
     detail(j);preview.showModal();preview.scrollTop=0;
     if(j.loading){
       const active=preview.firstChild;
-      try{Object.assign(j,await request('details',{source:j.source,ref:j.ref}));}catch{}
+      try{Object.assign(j,await request('details',{source:j.source,ref:j.ref}));if(j.jd)j.excerpt='';}catch{}
       j.loading=false;
       if(preview.open&&preview.firstChild===active)detail(j);
     }
@@ -358,7 +405,7 @@ const V = {
   setup() {
     const m = S.me;
     return h`<section class="field band"><h1>Setup</h1></section><div class="band split"><section class="grid" style="align-content:start"><h2>About you</h2><label>Your name<input id="m-name" data-chg="me" data-k="name" value="${m.name}" autocomplete="name"></label><label>Anything to mention in applications<textarea id="m-about" data-chg="me" data-k="about" placeholder="Availability, preferred work hours or portfolio links">${m.about}</textarea></label><div class="g2"><label>Applications a week<input id="m-target" type="number" min="1" max="100" data-chg="me" data-k="target" value="${m.target}"></label><label>Follow up after, in days<input id="m-follow" type="number" min="1" max="30" data-chg="me" data-k="followDays" value="${m.followDays}"></label></div><p class="dim">Moving a job to Applied sets a follow-up date. Edit it in the job details.</p></section>
-    <section class="grid"><h2>Local workspace</h2><p>Changes are saved in the private folder next to the app. Anyone who can read that folder can read your data.</p><p>Email drafts and calendar events download as files. To search the five external boards inside Kraken, set BRAVE_SEARCH_API_KEY before launching. Without a key, open the links in Find.</p>
+    <section class="grid"><h2>Local workspace</h2><p>Changes are saved in the private folder next to the app. Anyone who can read that folder can read your data.</p><p>Email drafts and calendar events download as files. Find works immediately. For optional indexed results from LinkedIn, Naukri, Indeed and Unstop, set BRAVE_SEARCH_API_KEY before launching.</p>
     <h2>Your data</h2><p class="dim">A JSON backup includes your profile, saved searches, company notes, applications and résumé PDFs. Keep it private. Restore adds missing records and asks before changing your profile. CSV exports the application list only.</p><div class="row"><button class="alt" data-act="csv">Download spreadsheet (CSV)</button><button class="alt" data-act="backup">Download backup</button><label class="btn alt" style="display:inline-flex">Restore backup<input type="file" id="m-restore-file" data-chg="restore" accept="application/json,.json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0"></label></div></section></div>`;
   },
 };
@@ -369,7 +416,7 @@ function render() {
   /* Typing survives a redraw: the focused field keeps its text and cursor. */
   const f = document.activeElement, keep = main.contains(f) && f.id ? { id: f.id, v: f.value, a: f.selectionStart, b: f.selectionEnd, box: f.type === 'checkbox' || f.type === 'file' } : null;
   const checked=S.view==='find'&&$('#f-role')&&document.querySelector('input[name=platform][data-t]')?[...document.querySelectorAll('input[name=platform]:checked')].map(e=>e.value):null;
-  const typed = S.view === 'find' ? ['f-role', 'f-loc', 'f-type','f-city'].map(id => [$('#' + id), id]).filter(x => x[0] && x[0].dataset.t).map(([e, id]) => [id, e.value]) : [];
+  const typed = S.view === 'find' ? ['f-role', 'f-loc', 'f-type','f-city',...payFields.map(k=>'f-'+k)].map(id => [$('#' + id), id]).filter(x => x[0] && x[0].dataset.t).map(([e, id]) => [id, e.value]) : [];
   main.innerHTML = put(V[S.view]());
   if(checked){
     for(const box of document.querySelectorAll('input[name=platform]')){box.checked=checked.includes(box.value);box.dataset.t=1;}
@@ -378,6 +425,7 @@ function render() {
   if(S.view==='find'&&$('#filter-results'))filterResults();
   for (const [id, v] of typed) { const e = $('#' + id); if (e) { e.value = v; e.dataset.t = 1; } }
   if (keep) { const e = document.getElementById(keep.id); if (e) { if (!keep.box && e.value !== keep.v) e.value = keep.v; e.focus({ preventScroll: true }); try { e.setSelectionRange(keep.a, keep.b); } catch {} } }
+  updatePay();
 }
 
 
@@ -444,6 +492,7 @@ function save(filename,data) {
   downloadFile(filename,data,filename.endsWith('csv')?'text/csv;charset=utf-8':'application/json');
 }
 const C = {
+  pay:updatePay,
   filter:filterResults,
   companyProfile:e=>{
     let p=profile(S.company);
