@@ -51,6 +51,21 @@ nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--bg);border-top:1px 
 h1,h2,h3,.brand,.big{font-family:system-ui,sans-serif;letter-spacing:-.025em}
 .shead h2,.shead p,li,pre{overflow-wrap:anywhere}
 #note{color:var(--warn)}#writer{width:min(760px,100vw)}#w-note{font-weight:500}
-#writer textarea{font-size:15px;line-height:1.5}
 summary{cursor:pointer;font-weight:600;padding:10px 0}
 @media(max-width:420px){nav a{padding:12px 3px;font-size:13px}}
+
+.searchform{display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr auto;gap:12px;align-items:end;margin:20px 0 12px}
+.links a{font-size:14px}
+.result{display:grid;gap:6px}
+.result h3{font-size:19px}
+.result .meta a{font-weight:600}
+#preview h2{font-size:25px}
+#preview .out{line-height:1.65}
+#preview .shead{align-items:start}
+.split .grid{align-content:start}
+.report{font-size:14px}
+details>summary{list-style-position:inside}
+#matches{min-height:60px}
+[hidden]{display:none!important}
+@media(max-width:950px){.searchform{grid-template-columns:repeat(2,minmax(0,1fr))}.searchform>button{grid-column:1/-1}}
+@media(max-width:460px){.searchform{grid-template-columns:1fr 1fr}.searchform label{gap:4px}.searchform input,.searchform select{font-size:14px;padding-inline:7px}}

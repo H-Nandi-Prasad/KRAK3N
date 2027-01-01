@@ -1,6 +1,6 @@
 # Kraken
 
-A local application tracker for internships and entry-level roles. It keeps your job descriptions, reminders, résumés and writing in one folder.
+A local job search and application tracker for any role. It keeps your job descriptions, reminders, résumés and writing in one folder.
 
 ## Open on Windows
 
@@ -13,11 +13,18 @@ On other systems, run `node server.cjs` from this folder and open the same addre
 ## Daily use
 
 - **Today** shows saved roles, follow-ups and interviews. Marking a job Applied sets a follow-up using the interval in Setup.
-- **Find** creates search links for LinkedIn, Naukri, Indeed, Internshala, Unstop and company hiring sites. Choose a role and location, select platforms, and click Update links. The links require internet. Check the filters and listing on each site.
+- **Find** searches by role or keyword. Choose All jobs, Internships or Entry level, add a country or city and click Search jobs. Select Details to see the listing, then Save job to track it. External sites may need additional filters.
 - **Add a job** saves a posting you choose. Use **Applications** to update the status, enter a deadline, edit notes or schedule an interview. Submit applications on the employer's site.
 - **Resumes** saves PDFs up to 10 MB each and extracts text locally from up to ten pages. Check the text and paste corrections for scanned or unusual layouts.
-- **Prepare AI review** and the writing buttons create requests to copy to a chat you choose. Review the request for personal information first. Paste the answer back to save it with your résumé or job. No model runs in the app.
 - **Download draft** creates an .eml file with the selected PDF, if present. Check the address, content and attachment in a compatible email app. **Download event** creates a one-hour .ics event with a reminder. These actions do not send email or change a calendar.
+
+## Finding work
+
+The local server queries [Youth4work](https://blogs.youth4work.com/knowledgebase/free-jobs-api-india/) for India, [Himalayas](https://himalayas.app/api) for remote roles by country, and a selection of employer [Greenhouse feeds](https://docs.greenhouse.io/job-board.html). No key or AI model is required for these sources. Upstream services receive your search parameters or the requested posting ID. The employer feed list is in `search.cjs`. Employer results match titles and location text, so coverage varies. Job boards may return related roles. Confirm the employer, terms and availability on the original page.
+
+LinkedIn, Naukri, Indeed, Internshala and Unstop are available as direct links. For optional in-app lookup, set the server environment variable `BRAVE_SEARCH_API_KEY` and restart Kraken. Use a [Brave Search API](https://api-dashboard.search.brave.com/documentation/services/web-search) plan suitable for your use. Each selected board uses one web search request per search. This looks for indexed single-posting URLs from the past month. It cannot guarantee results or access signed-in job boards. No key is included. Never paste one into the source code.
+
+Run `node --test tests/search.test.cjs` for offline checks.
 
 ## Backups and privacy
 
@@ -27,7 +34,7 @@ Use **Setup → Download backup** regularly and keep the file somewhere private 
 
 ## Source control
 
-The source-only ZIP and a fresh Git checkout start with an empty workspace. The local repository preserves the original app in the `original-export` tag. Its Claude-hosted features depended on the original environment. This edition uses local storage, job-board links and manual chat, mail and calendar handoffs. There is no automatic job ingestion, inbox monitoring, scheduled search or cloud sync.
+The source-only ZIP and a fresh Git checkout start with an empty workspace. The local repository preserves the original app in the `original-export` tag. This edition runs without Claude. It has no inbox access, automatic submission or cloud sync.
 
 Use Git from this folder. Check `git status --short` and `git ls-files` before publishing. The private folder, exports and typical credentials are ignored. Never upload the entire working folder to a public repository. To create a portable source archive, run `git archive --format=zip -o ../kraken-source.zip HEAD`.
 

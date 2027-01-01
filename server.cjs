@@ -17,6 +17,7 @@ const files = new Map([
 ]);
 const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css' };
 let version = randomUUID();
+const discovery = require('./search.cjs');
 const server = http.createServer(async (req,res) => {
   const end = (code,msg) => {res.statusCode = code; res.end(msg);};
   res.setHeader('Cache-Control','no-store');
@@ -25,6 +26,20 @@ const server = http.createServer(async (req,res) => {
   res.setHeader('Referrer-Policy','no-referrer');
   if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== origin)) return end(403);
   try {
+    if (req.url === '/search' || req.url === '/details') {
+      if (req.method!=='POST' || req.headers.origin!==origin || req.headers['x-job-desk']!=='local') return end(403);
+      res.setHeader('Content-Type','application/json');
+      const chunks=[];
+      let bytes=0;
+      for await(const chunk of req){
+        bytes+=chunk.length;
+        if(bytes>8192)return end(413);
+        chunks.push(chunk);
+      }
+      const params=JSON.parse(Buffer.concat(chunks));
+      const result=req.url==='/search'? await discovery.search(params,process.env.BRAVE_SEARCH_API_KEY):await discovery.details(params);
+      return end(200,JSON.stringify(result));
+    }
     if (req.url === '/records') {
       if (req.headers['x-job-desk'] !== 'local') return end(403);
       res.setHeader('Content-Type', 'application/json');

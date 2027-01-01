@@ -1,6 +1,8 @@
 /* Pure helpers: platforms, link checks, dates read from links, parsing. No DOM here. */
 const DAY = 864e5;
 const SOURCES = [
+  {id:'youth',name:'Youth4work',hosts:['youth4work.com'],item:/\/jobs\/\d+/},
+  {id:'himalayas',name:'Himalayas',hosts:['himalayas.app'],item:/\/companies\/[^/]+\/jobs\//},
   { id: 'linkedin', name: 'LinkedIn', hosts: ['linkedin.com'], item: /\/jobs\/view\//, site: 'site:linkedin.com/jobs/view' },
   { id: 'naukri', name: 'Naukri', hosts: ['naukri.com'], item: /\/job-listings-/, site: 'site:naukri.com/job-listings' },
   { id: 'indeed', name: 'Indeed', hosts: ['indeed.com'], item: /\/(viewjob|rc\/clk|job\/|pagead\/)/, site: 'site:in.indeed.com/viewjob' },
@@ -28,7 +30,7 @@ function canon(u) {
   const s = sourceOf(u);
   if (s?.id === 'linkedin') { const m = x.pathname.match(/\/jobs\/view\/(?:.*?-)?(\d{6,})\/?$/); if (m) return 'https://www.linkedin.com/jobs/view/' + m[1]; }
   if (s?.id === 'indeed') { const jk = x.searchParams.get('jk') || x.searchParams.get('vjk'); x.search = jk ? '?jk=' + encodeURIComponent(jk) : ''; return x.href; }
-  if (s) x.search = '';
+  if (s && s.id!=='career') x.search = '';
   if (s?.id === 'unstop') { x.hostname = 'unstop.com'; x.pathname = x.pathname.replace(/\/amp\/?$/, ''); }
   if (s?.id === 'career') x.pathname = x.pathname.replace(/\/apply\/?$/, '');
   if (!s) for (const k of [...x.searchParams.keys()]) if (/^(utm_|ref|trk|src|gh_src)/i.test(k)) x.searchParams.delete(k);
@@ -104,12 +106,12 @@ const tooSenior = (title, role) => SENIOR.test(title) && !SENIOR.test(role);
 const liveLinks = (role, loc, type, days) => {
   const q = encodeURIComponent, intern = type === 'intern', r = role + (intern && !/intern/i.test(role) ? ' intern' : '');
   return {
-    linkedin: `https://www.linkedin.com/jobs/search/?keywords=${q(r)}&location=${q(loc)}&f_TPR=r${days * 86400}&f_E=${type === 'fresher' ? 2 : type === 'intern' ? 1 : '1%2C2'}&sortBy=DD`,
-    naukri: `https://www.naukri.com/${slug(role)}${intern ? '-internship' : ''}-jobs-in-${slug(loc)}?jobAge=${days}${intern ? '' : '&experience=0'}`,
+    linkedin: `https://www.linkedin.com/jobs/search/?keywords=${q(r)}&location=${q(loc)}&f_TPR=r${days * 86400}${type==='any'?'':'&f_E='+(intern?1:2)}&sortBy=DD`,
+    naukri: `https://www.naukri.com/${slug(role)}${intern ? '-internship' : ''}-jobs-in-${slug(loc)}?jobAge=${days}${type==='fresher' ? '&experience=0' : ''}`,
     indeed: `https://in.indeed.com/jobs?q=${q(r)}&l=${q(loc)}&sort=date&fromage=${days}`,
-    internshala: intern ? `https://internshala.com/internships/keywords-${q(role)}/` : `https://internshala.com/fresher-jobs/keywords-${q(role)}/`,
+    internshala: type==='any' ? 'https://internshala.com/jobs/keywords-'+q(role)+'/' : intern ? `https://internshala.com/internships/keywords-${q(role)}/` : `https://internshala.com/fresher-jobs/keywords-${q(role)}/`,
     unstop: intern ? 'https://unstop.com/internships' : 'https://unstop.com/jobs',
-    career: `https://www.google.com/search?q=${q(`${role} ${intern ? 'intern' : type === 'both' ? '(intern OR fresher)' : 'fresher'} ${loc} (site:greenhouse.io OR site:lever.co OR site:myworkdayjobs.com OR site:ashbyhq.com)`)}&tbs=qdr:${days <= 1 ? 'd' : days <= 7 ? 'w' : 'm'}`,
+    career: `https://www.google.com/search?q=${q(`${role} ${intern ? 'intern' : type === 'any' ? '' : 'fresher'} ${loc} (site:greenhouse.io OR site:lever.co OR site:myworkdayjobs.com OR site:ashbyhq.com)`)}&tbs=qdr:${days <= 1 ? 'd' : days <= 7 ? 'w' : 'm'}`,
   };
 };
 /* Common signs of a fake internship. */

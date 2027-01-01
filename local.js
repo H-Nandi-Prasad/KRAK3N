@@ -12,7 +12,7 @@ const workspace = (() => {
     if (!me || typeof me !== 'object' || Array.isArray(me) || !Array.isArray(resumes) ||
         !stringFields(me,['role','type','location','name','about']) ||
         (me.sources && (!Array.isArray(me.sources) || me.sources.some(k=>!sourceById(k)))) ||
-        (me.type && !['intern','fresher','both'].includes(me.type)) ||
+        (me.type && !['intern','fresher','both','any'].includes(me.type)) ||
         (me.target != null && !Number.isFinite(me.target)) || (me.followDays != null && !Number.isFinite(me.followDays)))
       throw Error('Unexpected profile or résumé format.');
     for (const j of data.jobs) {

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>Kraken · Off-campus applications</title>
+<title>Kraken · Job search and applications</title>
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="app.css"></head>
@@ -10,16 +10,6 @@
 <main id="main"><section class="field band"><h1>Opening Kraken</h1></section></main>
 <dialog id="sheet" aria-label="Job"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<dialog id="writer" aria-labelledby="writer-title">
-  <div class="shead"><h2 id="writer-title">Writing assistant</h2><button class="alt" id="w-close">Close</button></div>
-  <div class="sbody"><section>
-    <p>Review the request below. Remove any private details you want to keep out of the chat. Nothing is sent automatically.</p>
-    <label>1. Copy this request into your AI chat<textarea id="w-prompt" rows="11"></textarea></label>
-    <div class="row"><button class="alt" id="w-copy">Copy request</button></div>
-    <label>2. Paste the answer here<textarea id="w-reply" rows="9"></textarea></label>
-    <p id="w-note" role="status"></p>
-    <div><button id="w-save">Save answer</button></div>
-  </section></div>
-</dialog>
+<dialog id="preview" aria-label="Posting details"></dialog>
 <script src="lib.js"></script><script src="local.js"></script><script src="app.js"></script>
 </body></html>
