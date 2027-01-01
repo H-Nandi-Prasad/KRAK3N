@@ -32,7 +32,10 @@ async function json(url,options={},ttl=0) {
   if(!response.ok) throw Error('Provider HTTP '+response.status);
   const data=await response.json();
   if(data.error) throw Error('Provider error');
-  if(ttl)cache.set(url,{until:Date.now()+ttl,data});
+  if(ttl){
+    if(cache.size>=50)cache.delete(cache.keys().next().value);
+    cache.set(url,{until:Date.now()+ttl,data});
+  }
   return data;
 }
 const post=(op,args)=>json(api+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args)});
@@ -131,4 +134,15 @@ async function details({source,ref}) {
   }
   throw Error('Unknown listing');
 }
-module.exports={search,details,matches,plain,https};
+async function company({name}) {
+  const term=clean(plain(name,150)).replace(/\s+(?:pvt|private|ltd|limited|inc|incorporated|corp|llc)\b/g,'').trim();
+  if(term.length<2)return [];
+  const params=new URLSearchParams({action:'query',format:'json',formatversion:'2',generator:'search',
+    gsrsearch:term+' company',gsrlimit:'5',prop:'extracts|info',inprop:'url',exintro:'1',explaintext:'1',exsentences:'2',exlimit:'5'});
+  const data=await json('https://en.wikipedia.org/w/api.php?'+params,
+    {headers:{'User-Agent':'KrakenLocalJobTracker/1.0 (https://github.com/H-Nandi-Prasad/KRAK3N)'}},3600000);
+  return (data.query?.pages||[]).filter(page=>page.extract&&(' '+clean(page.title)+' ').includes(' '+term+' '))
+    .sort((a,b)=>a.index-b.index).slice(0,3)
+    .map(p=>({title:p.title,text:p.extract,link:https(p.fullurl)}));
+}
+module.exports={search,details,matches,plain,https,company};

@@ -26,7 +26,7 @@ const server = http.createServer(async (req,res) => {
   res.setHeader('Referrer-Policy','no-referrer');
   if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== origin)) return end(403);
   try {
-    if (req.url === '/search' || req.url === '/details') {
+    if (req.url === '/search' || req.url === '/details' || req.url === '/company') {
       if (req.method!=='POST' || req.headers.origin!==origin || req.headers['x-job-desk']!=='local') return end(403);
       res.setHeader('Content-Type','application/json');
       const chunks=[];
@@ -37,7 +37,7 @@ const server = http.createServer(async (req,res) => {
         chunks.push(chunk);
       }
       const params=JSON.parse(Buffer.concat(chunks));
-      const result=req.url==='/search'? await discovery.search(params,process.env.BRAVE_SEARCH_API_KEY):await discovery.details(params);
+      const result=req.url==='/company' ? await discovery.company(params) : req.url==='/search'? await discovery.search(params,process.env.BRAVE_SEARCH_API_KEY):await discovery.details(params);
       return end(200,JSON.stringify(result));
     }
     if (req.url === '/records') {

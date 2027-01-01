@@ -19,13 +19,13 @@ const copy = async t => { try { await navigator.clipboard.writeText(t); toast('C
 const STAGES = [['saved', 'To apply'], ['applied', 'Applied'], ['interview', 'Test or interview'], ['offer', 'Offer'], ['closed', 'Closed']];
 const stageName = id => STAGES.find(s => s[0] === id)?.[1] || id;
 const TYPES = {any:'All jobs', intern:'Internships', fresher:'Entry level'};
-const VIEWS = { today: 'Today', find: 'Find', track: 'Applications', resumes: 'Resumes', setup: 'Setup' };
+const VIEWS = { today: 'Today', find: 'Find', track: 'Applications', companies:'Companies', resumes: 'Resumes', setup: 'Setup' };
 const BASE = { name: '', about: '', role: '', location: 'India', city:'', type: 'any', target: 10, followDays: 7, sources: SOURCES.map(s => s.id) };
-const S = { jobs: [], resumes: [], me: { ...BASE }, view: '', stage: 'saved', trackRole: '', q: '', open: '', busy: {}, sure: '', ready: false };
+const S = { searches:[],companies:[],company:'',companyFilter:'',jobs: [], resumes: [], me: { ...BASE }, view: '', stage: 'all', trackRole: '', q: '', open: '', busy: {}, sure: '', ready: false };
 const job = id => S.jobs.find(j => j.id === id);
 const resume = id => S.resumes.find(r => r.id === id) || S.resumes.find(r => r.id === S.me.resumeId) || S.resumes[0];
 
-const snapshot = () => ({app:'job-desk',at:Date.now(),me:S.me,jobs:S.jobs,resumes:S.resumes});
+const snapshot = () => ({app:'job-desk',at:Date.now(),me:S.me,jobs:S.jobs,resumes:S.resumes,companies:S.companies,searches:S.searches});
 async function persist() {
   try { await workspace.persist(snapshot()); return true; }
   catch { toast('Changes have not been saved. Check the message above.'); return false; }
@@ -42,7 +42,7 @@ const logged = (j, text) => [...(j.log || []), { at: Date.now(), text }].slice(-
 async function addJob(x, stage = 'saved') {
   const url = ext(x.url);
   if (x.url && !url) { toast('Use an http or https link.'); return ''; }
-  const dup = S.jobs.find(j => url && j.url ? j.url === url : same(j, x) && low(j.location) === low(x.location));
+  const dup = S.jobs.find(j => url && j.url ? canon(j.url) === canon(url) : same(j, x) && low(j.location) === low(x.location));
   if (dup) { toast('Already in your applications'); return dup.id; }
   const id = crypto.randomUUID();
   const j = { title: x.title || 'Untitled role', company: x.company || '', location: x.location || '', url, source: x.source || sourceOf(url)?.id || 'other', role: x.role || S.me.role, pay: x.pay || '', postedAt: x.postedAt || null, deadline: x.deadline || '', jd: x.jd || '', notes: '', contact: '', email: x.email || '', ref: x.ref || '', stage: 'saved', addedAt: Date.now(), log: [{ at: Date.now(), text: 'Added' }] };
@@ -63,6 +63,103 @@ function setStage(id, stage) {
   saveJob(id, p); render();
   if (stage === 'applied') toast('Marked as applied. Follow-up set for ' + date(fromYmd(p.nextAt)) + '.');
 }
+
+const companyKey=name=>String(name||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+const related=name=>S.jobs.filter(j=>companyKey(name)===companyKey(j.company));
+const profile=name=>S.companies.find(c=>companyKey(c.name)===companyKey(name))||{};
+function companyPanel(name){
+  const records=related(name);
+  const p=profile(name);
+  const website=p.website||records.find(j=>ext(j.website))?.website||'';
+  const source=records.find(j=>ext(j.companyUrl))?.companyUrl;
+  const places=[...new Set(records.map(j=>j.location).filter(Boolean))];
+  const skills=[...new Set(records.flatMap(j=>String(j.skills||'').split(',')).map(s=>s.trim()).filter(Boolean))];
+  return h`<section class="grid company-panel"><div>
+    <h2>${name}</h2><p class="dim">${plural(records.length,'role')} tracked · ${records.filter(j=>j.appliedAt).length} applied · ${records.filter(j=>j.stage==='offer').length} offers</p></div>
+    <div class="row links">${outside(website,'Employer website')}${outside(source,'Company profile')}${outside('https://www.linkedin.com/search/results/companies/?keywords='+encodeURIComponent(name),'Find on LinkedIn')}${outside('https://www.google.com/search?q='+encodeURIComponent(name+' careers'),'Careers search')}</div>
+    ${places.length>0&&h`<p><b>Locations in your postings</b> · ${places.join(' / ')}</p>`}
+    ${skills.length>0&&h`<p><b>Skills listed</b> · ${skills.slice(0,20).join(', ')}</p>`}
+    ${companyLookup(name)}
+    <h3>Applications</h3><ul class="list">${records.map(j=>h`<li><div><h3><button data-act="open" data-id="${j.id}">${j.title}</button></h3><small>${[j.location,j.nextAt&&'Next step '+due(j.nextAt)].filter(Boolean).join(' · ')}</small></div>${stageSel(j)}</li>`)}</ul>
+    <label>Company website<input id="company-site" type="url" data-chg="companyProfile" data-k="website" value="${website}" placeholder="https://"></label>
+    <label>Company notes<textarea id="company-notes" data-chg="companyProfile" data-k="notes" placeholder="Contacts, research or questions for the interview">${p.notes}</textarea></label>
+    <small>These notes are shared across jobs with the same company name.</small>
+    </section>`;
+}
+function showCompanies(){
+  const names=[...new Map(S.jobs.filter(j=>j.company?.trim()).map(j=>[companyKey(j.company),j.company.trim()])).values()].sort((a,b)=>a.localeCompare(b));
+  const filtered=names.filter(n=>companyKey(n).includes(companyKey(S.companyFilter)));
+  if(!filtered.includes(S.company))S.company=filtered[0]||'';
+  return h`<section class="field band"><h1>Companies</h1><p>${names.length} ${names.length===1?'employer':'employers'} in your applications</p></section>
+    <div class="band employers"><aside class="grid"><label>Find a company<input type="search" id="company-filter" value="${S.companyFilter}" placeholder="Search saved companies"></label>
+    <div class="directory">${filtered.map(n=>h`<button class="alt" data-act="company" data-name="${n}" aria-pressed="${n===S.company}">${n}<span>${related(n).length}</span></button>`)}</div></aside>
+    ${S.company?companyPanel(S.company):h`<section class="grid"><h2>${names.length?'No matching employers':'No companies yet'}</h2><p>Save a job with a company name to see its details here.</p><div><a class="btn" href="#find">Find jobs</a></div></section>`}</div>`;
+}
+function companyLookup(name){
+  return h`<div class="research grid"><div><button class="alt" data-act="research" data-name="${name}">Look up on Wikipedia</button> <span class="links">${outside('https://en.wikipedia.org/wiki/Special:Search?search='+encodeURIComponent(name),'Search directly')}</span></div>
+    <small>Searches for the company name only. Check that the article describes the right employer.</small>
+    <div class="grid" aria-live="polite"></div></div>`;
+}
+async function research(button){
+  const results=button.closest('.research').lastElementChild;
+  results.textContent='Looking up company…';button.disabled=true;
+  try{
+    const list=await request('company',{name:button.dataset.name});
+    results.innerHTML=put(list.length?h`${list.map(item=>h`<div><h3>${outside(item.link,item.title)}</h3><p>${item.text}</p></div>`)}
+      <small>Excerpts by Wikipedia contributors · ${outside('https://creativecommons.org/licenses/by-sa/4.0/','CC BY-SA 4.0')}</small>`:'No close name matches. Try the employer website or LinkedIn.');
+  }catch{results.textContent='The lookup service is unavailable. Use Search directly to open Wikipedia.';}
+  finally{button.disabled=false;}
+}
+const sameQuery=(a,b)=>['role','location','city','type'].every(k=>a[k]===b[k]) && a.sources.join()===b.sources.join();
+function pinned(){
+  return h`<div class="grid">
+    ${found&&!found.busy&&h`<div><button class="alt" data-act="pin">${S.searches.some(s=>sameQuery(s,found.query))?'Remove saved search':'Save this search'}</button></div>`}
+    ${S.searches.length>0&&h`<h2>Saved searches</h2><small>Choose a search to run it again. New marks results you have not seen in that saved search.</small>
+    ${S.searches.map((p,i)=>h`<div class="saved-query"><button class="alt" data-act="repeat" data-i="${i}"><b>${p.role}</b><small>${[TYPES[p.type],p.city,p.location].filter(Boolean).join(' · ')}</small></button><button class="link" data-act="unpin" data-i="${i}" aria-label="Remove search for ${p.role}">Remove</button></div>`)}`}
+  </div>`;
+}
+function remember(current){
+  const pin=S.searches.find(s=>sameQuery(s,current.query));
+  if(!pin)return;
+  const seen=new Set(pin.seen);
+  for(const j of current.rows){
+    const id=hash(canon(j.url));
+    if(!seen.has(id))j.fresh=true;
+    seen.add(id);
+  }
+  pin.seen=[...seen].slice(-1500);
+  persist();
+}
+const extras={
+  research,
+  employer:()=>{
+    S.company=job(S.open).company.trim();
+    S.companyFilter='';
+    sheet.close();
+    location.hash='companies';
+    render();
+    scrollTo(0,0);
+  },
+  company:e=>{S.company=e.dataset.name;render();},
+  pin:()=>{
+    const query=found.query;
+    if(S.searches.some(s=>sameQuery(s,query)))S.searches=S.searches.filter(s=>!sameQuery(s,query));
+    else S.searches.unshift({...query,seen:found.rows.map(j=>hash(canon(j.url)))});
+    persist();render();
+  },
+  unpin:e=>{S.searches.splice(Number(e.dataset.i),1);persist();render();},
+  repeat:e=>{
+    if(found?.busy)return toast('Wait for this search to finish.');
+    const {role,type,city,location,sources}=S.searches[e.dataset.i];
+    for(const [k,v] of Object.entries({role,type,city,loc:location}))$('#f-'+k).value=v;
+    for(const box of document.querySelectorAll('input[name=platform]'))box.checked=sources.includes(box.value);
+    scrollTo(0,0);return runSearch();
+  },
+  done:e=>{
+    const j=job(e.dataset.id);
+    saveJob(j.id,{nextAt:'',nextWhat:'',log:logged(j,'Completed '+(j.nextWhat||'next step'))});render();
+  }
+};
 
 const preview=$('#preview');
 let found=null;
@@ -93,7 +190,7 @@ function detail(j){
     <div class="sbody"><section>${info(j)}<h2>Job description</h2>
     ${j.loading?h`<p class="busy">Loading from the employer…</p>`:j.jd?h`<pre class="out">${j.jd}</pre>`:h`<p>Open the posting for the full description. You can paste it into a saved job.</p>`}
     ${scamSigns(j.jd).map(s=>h`<small class="warn">Check before applying. This posting ${s}.</small>`)}
-    </section></div>`);
+    </section>${j.company&&h`<section><h2>About ${j.company}</h2>${companyLookup(j.company)}</section>`}</div>`);
 }
 const saved=j=>S.jobs.find(k=>k.url && canon(k.url)===canon(j.url));
 async function runSearch(){
@@ -102,6 +199,7 @@ async function runSearch(){
   if(!role||!sources.length)return toast('Enter a role and choose at least one source.');
   const query={role,location,city,type,sources,discoveryVersion:1};
   for(const id of ['f-role','f-city','f-loc','f-type'])delete $('#'+id).dataset.t;
+  for(const box of document.querySelectorAll('input[name=platform]'))delete box.dataset.t;
   const current=found={query,rows:[],reports:[],page:0,busy:true};
   saveMe(query);
   await fetchPage(current);
@@ -117,6 +215,7 @@ async function fetchPage(current) {
     const seen=new Set(current.rows.map(j=>canon(j.url)));
     for(const j of data.rows)if(!seen.has(canon(j.url))) {current.rows.push(j);seen.add(canon(j.url));}
     current.reports.push(...data.reports);
+    remember(current);
   }catch{current.error='Search failed. Check the launcher and retry.';}
   finally{current.busy=false;if(S.view==='find'&&current===found)render();}
 }
@@ -133,7 +232,7 @@ function filterResults(){
 }
 function showFind(){
   const m=S.me, links=liveLinks(m.role,m.city||m.location,m.type,30);
-  const boards=SOURCES.filter(x=>m.sources.includes(x.id)&&links[x.id]);
+  const boards=m.role?SOURCES.filter(x=>m.sources.includes(x.id)&&links[x.id]):[];
   const selected=id=>new Raw(m.sources.includes(id)?' checked':'');
   const f=found, rows=f?.rows||[];
   return h`<section class="field band"><h1>Find jobs</h1>
@@ -151,10 +250,11 @@ function showFind(){
     ${f.error&&h`<p class="warn">${f.error}</p>`}
     ${rows.length>0&&h`<div class="g2"><label>Filter results<input id="filter-results" value="${f.filter||''}" type="search" placeholder="Company, location or skill"></label><label>Source<select id="provider-filter" data-chg="filter">${opts({'':'All sources',...Object.fromEntries(rows.map(j=>[j.source,srcName(j.source)]))},f.provider||'')}</select></label></div>`}
     <ul class="list" id="matches">${rows.map((j,i)=>h`<li data-i="${i}"><div class="result"><h3><button data-act="peek" data-i="${i}">${j.title}</button></h3><p>${[j.company,j.location].filter(Boolean).join(' · ')}</p>
-      <div class="meta">${outside(j.sourceUrl||j.url,srcName(j.source))}${[j.kind,j.pay,j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div></div><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></li>`)}</ul>
+      <div class="meta">${j.fresh&&h`<b>New</b>`}${outside(j.sourceUrl||j.url,srcName(j.source))}${[j.kind,j.pay,j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div></div><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></li>`)}</ul>
     ${f.busy?h`<p role="status" class="busy">Checking sources…</p>`:!rows.length&&h`<p>Nothing to show for these filters. Try a shorter keyword, All jobs or another location. Check source availability on this page.</p>`}
     ${!f.busy&&f.next?.length>0&&h`<button class="alt" data-act="more">Load more</button>`}`}
     </section><aside class="grid">
+    ${pinned()}
     ${boards.length>0 && h`<h2>Search other sites</h2><small>External links use your last submitted search. Verify the filters and date on each site.</small>
     ${boards.map(s=>h`<a class="btn alt" href="${links[s.id]}" target="_blank" rel="noopener noreferrer">${s.name} ↗</a>`)}`}
     ${f?.reports.length>0&&h`<h2>Sources checked</h2><ul class="steps report">${f.reports.map(r=>h`<li><b>${srcName(r.source)}</b><span>${[r.count,r.note].filter(x=>x||x===0).join(' · ')}</span></li>`)}</ul>`}
@@ -225,29 +325,31 @@ function actions() {
   const t = ymd(), out = [];
   for (const j of S.jobs) {
     if (j.meetAt && j.meetAt.slice(0, 10) >= t && j.stage === 'interview') out.push({ j, k: 0, at: j.meetAt, what: `Interview ${due(j.meetAt.slice(0, 10))}, ${j.meetAt.slice(11, 16)}`, act: 'Prepare' });
-    else if (j.nextAt && j.nextAt <= t) out.push({ j, k: 1, at: j.nextAt, what: `${j.nextWhat || 'Next step'} due ${due(j.nextAt)}`, act: 'Open' });
-    else if (j.stage === 'saved') out.push({ j, k: j.deadline && j.deadline >= t ? 2 : 3, at: j.deadline || String(1e14 - (j.fit?.score || 0) * 1e10 - j.addedAt / 1e4), what: j.deadline ? (j.deadline < t ? 'Deadline passed' : `Apply, closes ${due(j.deadline)}`) : j.fit ? `Ready to apply, ${j.fit.score}% fit` : 'Saved, not applied yet', act: 'Apply' });
+    else if (j.nextAt && j.stage!=='closed' && j.nextAt <= t) out.push({ j, k: 1, at: j.nextAt, what: `${j.nextWhat || 'Next step'} due ${due(j.nextAt)}`, act: 'Open' });
+    else if (j.stage === 'saved') out.push({ j, k: j.deadline && j.deadline >= t ? 2 : 3, at: j.deadline || String(1e14 - j.addedAt), what: j.deadline ? (j.deadline < t ? 'Deadline passed' : `Apply, closes ${due(j.deadline)}`) : 'Saved, not applied yet', act: 'Apply' });
   }
   return out.sort((a, b) => a.k - b.k || (a.at < b.at ? -1 : 1));
 }
 const V = {
   today() {
     const a = actions(), mon = new Date(); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+    const upcoming=S.jobs.filter(j=>j.nextAt>ymd()&&j.stage!=='closed').sort((a,b)=>a.nextAt.localeCompare(b.nextAt));
     const sent = S.jobs.filter(j => j.appliedAt), week = sent.filter(j => j.appliedAt >= mon).length, rep = sent.filter(j => j.repliedAt).length, t = Math.max(1, S.me.target);
     const by = SOURCES.map(s => { const x = sent.filter(j => j.source === s.id); return { n: s.name, all: x.length, r: x.filter(j => j.repliedAt).length }; }).filter(x => x.all);
     return h`<section class="field band"><div class="hero"><div class="big">${a.length}</div><div class="grid"><h1>${a.length === 1 ? 'next step waiting' : 'next steps waiting'}</h1><p>${week} of ${S.me.target} applications sent this week. ${sent.length ? `${rep} of ${plural(sent.length, 'application')} got a reply.` : ''}</p><div class="row"><a class="btn" href="#find">Find jobs</a><a class="btn alt" href="#track">View applications</a></div></div></div></section>
-    <div class="band split"><section class="grid">${S.jobs.length ? h`<h2>Do these next</h2>${a.length ? h`<ul class="list">${a.slice(0, 12).map(x => h`<li><div><h3><button data-act="open" data-id="${x.j.id}">${title(x.j)}</button></h3><div class="meta"><b>${x.what}</b><span>${srcName(x.j.source)}</span></div></div><div class="row">${x.k === 1 && h`<button class="alt" data-act="snooze" data-id="${x.j.id}">In 3 days</button>`}<button data-act="open" data-id="${x.j.id}">${x.act}</button></div></li>`)}</ul>${a.length > 12 && h`<a href="#track">See all applications</a>`}` : h`<p>All clear. Search for new postings, or message someone at a company you have applied to.</p>`}` : h`<h2>Get started</h2><ul class="steps"><li><div><h3>Select a role and location</h3><small>Open searches on job boards and save interesting roles here.</small></div><a class="btn alt" href="#find">Find jobs</a></li><li><div><h3>Add a résumé</h3><small>Attach a local PDF to a draft email.</small></div><a class="btn alt" href="#resumes">Resumes</a></li><li><div><h3>Restore a backup</h3><small>Bring over your saved applications and profile.</small></div><a class="btn alt" href="#setup">Setup</a></li></ul>`}</section>
+    <div class="band split"><section class="grid">${S.jobs.length ? h`<h2>Do these next</h2>${a.length ? h`<ul class="list">${a.slice(0, 12).map(x => h`<li><div><h3><button data-act="open" data-id="${x.j.id}">${title(x.j)}</button></h3><div class="meta"><b>${x.what}</b><span>${srcName(x.j.source)}</span></div></div><div class="row">${x.k === 1 && h`<button class="alt" data-act="snooze" data-id="${x.j.id}">In 3 days</button><button class="alt" data-act="done" data-id="${x.j.id}">Done</button>`}<button data-act="open" data-id="${x.j.id}">${x.act}</button></div></li>`)}</ul>${a.length > 12 && h`<a href="#track">See all applications</a>`}` : h`<p>All clear. Search for new postings, or message someone at a company you have applied to.</p>`}` : h`<h2>Get started</h2><ul class="steps"><li><div><h3>Select a role and location</h3><small>Open searches on job boards and save interesting roles here.</small></div><a class="btn alt" href="#find">Find jobs</a></li><li><div><h3>Add a résumé</h3><small>Attach a local PDF to a draft email.</small></div><a class="btn alt" href="#resumes">Resumes</a></li><li><div><h3>Restore a backup</h3><small>Bring over your saved applications and profile.</small></div><a class="btn alt" href="#setup">Setup</a></li></ul>`}</section>
     <aside class="grid" style="align-content:start"><h2>This week</h2><div class="bar"><span>Applications sent</span><b>${week} / ${S.me.target}</b><i><b style="width:${Math.min(100, week / t * 100)}%"></b></i></div>
     ${by.length > 0 && h`<h2>Your replies by platform</h2>${by.map(x => h`<div class="bar"><span>${x.n}</span><b>${x.r} of ${x.all}</b><i><b style="width:${x.r / x.all * 100}%"></b></i></div>`)}`}
+    ${upcoming.length>0&&h`<h2>Upcoming follow-ups</h2><ul class="list">${upcoming.map(j=>h`<li><div><h3><button data-act="open" data-id="${j.id}">${title(j)}</button></h3><small>${j.nextWhat||'Next step'} · ${due(j.nextAt)}</small></div></li>`)}</ul>`}
     <h2>Application status</h2><ul class="steps">${STAGES.map(([id,label])=>h`<li><span>${label}</span><b>${S.jobs.filter(j=>j.stage===id).length}</b></li>`)}</ul><a href="#setup">Back up your data</a></aside></div>`;
   },
-  find: showFind,
+  find: showFind, companies:showCompanies,
   track() {
-    const roles = [...new Map(S.jobs.map(j => [slug(j.role), j.role])).values()].filter(Boolean), q = S.q.toLowerCase(), base = S.jobs.filter(j => (!S.trackRole || slug(j.role) === S.trackRole) && (!q || [j.title, j.company, j.location, j.notes].join(' ').toLowerCase().includes(q)));
-    const rows = base.filter(j => q || j.stage === S.stage).sort((a, b) => (a.nextAt || '9') < (b.nextAt || '9') ? -1 : (a.nextAt || '9') > (b.nextAt || '9') ? 1 : b.addedAt - a.addedAt);
-    return h`<section class="field band"><h1>${plural(S.jobs.length, 'application')}</h1><div class="chips" role="group" aria-label="Status" style="margin-top:20px">${STAGES.map(([id, n]) => h`<button class="chip" aria-pressed="${!q && S.stage === id}" data-act="stage" data-v="${id}">${n} ${base.filter(j => j.stage === id).length}</button>`)}</div></section>
+    const roles = [...new Map(S.jobs.map(j => [slug(j.role), j.role])).values()].filter(Boolean), q = S.q.toLowerCase(), base = S.jobs.filter(j => (!S.trackRole || slug(j.role) === S.trackRole) && (!q || [j.title, j.company, j.location, j.notes, j.role, j.skills, j.contact].join(' ').toLowerCase().includes(q)));
+    const rows = base.filter(j => q || S.stage==='all' || j.stage === S.stage).sort((a, b) => (a.nextAt || '9') < (b.nextAt || '9') ? -1 : (a.nextAt || '9') > (b.nextAt || '9') ? 1 : b.addedAt - a.addedAt);
+    return h`<section class="field band"><h1>${plural(S.jobs.length, 'application')}</h1><div class="chips" role="group" aria-label="Status" style="margin-top:20px"><button class="chip" aria-pressed="${!q&&S.stage==='all'}" data-act="stage" data-v="all">All ${base.length}</button>${STAGES.map(([id, n]) => h`<button class="chip" aria-pressed="${!q && S.stage === id}" data-act="stage" data-v="${id}">${n} ${base.filter(j => j.stage === id).length}</button>`)}</div></section>
     <section class="band grid"><div class="g2"><label>Role<select id="t-role" data-chg="trackRole">${opts({ '': 'All roles', ...Object.fromEntries(roles.map(r => [slug(r), r])) }, S.trackRole)}</select></label><label>Search all statuses<input id="t-q" type="search" data-inp="q" value="${S.q}" placeholder="Company, title or note"></label></div>
-    ${rows.length ? h`<ul class="list">${rows.map(j => h`<li><div><h3><button data-act="open" data-id="${j.id}">${title(j)}</button></h3><div class="meta">${j.location && h`<span>${j.location}</span>`}<span>${srcName(j.source)}</span><span>${j.appliedAt ? 'Applied ' + ago(j.appliedAt) : 'Saved ' + ago(j.addedAt)}</span>${j.fit && h`<b>${j.fit.score}% fit</b>`}${j.nextAt && h`<b class="${j.nextAt < ymd() ? 'warn' : ''}">${j.nextWhat || 'Next step'} ${due(j.nextAt)}</b>`}${j.meetAt && j.stage === 'interview' && h`<b>${date(new Date(j.meetAt))}, ${j.meetAt.slice(11, 16)}</b>`}</div></div>${stageSel(j)}</li>`)}</ul>` : h`<p>${q ? 'Nothing matches that search.' : S.jobs.length ? 'Nothing at this stage.' : 'Search for jobs or add a posting directly.'}</p><div class="row"><a class="btn" href="#find">Find jobs</a></div>`}</section>`;
+    ${rows.length ? h`<ul class="list">${rows.map(j => h`<li><div><h3><button data-act="open" data-id="${j.id}">${title(j)}</button></h3><div class="meta">${j.location && h`<span>${j.location}</span>`}<span>${srcName(j.source)}</span><span>${j.appliedAt ? 'Applied ' + ago(j.appliedAt) : 'Saved ' + ago(j.addedAt)}</span>${j.nextAt && h`<b class="${j.nextAt < ymd() ? 'warn' : ''}">${j.nextWhat || 'Next step'} ${due(j.nextAt)}</b>`}${j.meetAt && j.stage === 'interview' && h`<b>${date(new Date(j.meetAt))}, ${j.meetAt.slice(11, 16)}</b>`}</div></div>${stageSel(j)}</li>`)}</ul>` : h`<p>${q ? 'Nothing matches that search.' : S.jobs.length ? 'Nothing at this stage.' : 'Search for jobs or add a posting directly.'}</p><div class="row"><a class="btn" href="#find">Find jobs</a></div>`}</section>`;
   },
   resumes() {
     return h`<section class="field band"><h1>Your resumes</h1><div class="drop" id="drop" style="margin-top:20px"><h3>${S.busy.upload ? 'Saving your resume' : 'Drop a PDF here'}</h3><p>PDFs are saved in your local workspace. Review the extracted text and select a default attachment.</p><label class="btn" style="display:inline-flex">Choose a PDF<input type="file" id="r-file" data-chg="file" accept="application/pdf,.pdf" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0"></label></div></section>
@@ -257,7 +359,7 @@ const V = {
     const m = S.me;
     return h`<section class="field band"><h1>Setup</h1></section><div class="band split"><section class="grid" style="align-content:start"><h2>About you</h2><label>Your name<input id="m-name" data-chg="me" data-k="name" value="${m.name}" autocomplete="name"></label><label>Anything to mention in applications<textarea id="m-about" data-chg="me" data-k="about" placeholder="Availability, preferred work hours or portfolio links">${m.about}</textarea></label><div class="g2"><label>Applications a week<input id="m-target" type="number" min="1" max="100" data-chg="me" data-k="target" value="${m.target}"></label><label>Follow up after, in days<input id="m-follow" type="number" min="1" max="30" data-chg="me" data-k="followDays" value="${m.followDays}"></label></div><p class="dim">Moving a job to Applied sets a follow-up date. Edit it in the job details.</p></section>
     <section class="grid"><h2>Local workspace</h2><p>Changes are saved in the private folder next to the app. Anyone who can read that folder can read your data.</p><p>Email drafts and calendar events download as files. To search the five external boards inside Kraken, set BRAVE_SEARCH_API_KEY before launching. Without a key, open the links in Find.</p>
-    <h2>Your data</h2><p class="dim">A JSON backup includes your profile, applications and résumé PDFs. Keep it private. Restore adds missing records and asks before changing your profile. CSV exports the application list only.</p><div class="row"><button class="alt" data-act="csv">Download spreadsheet (CSV)</button><button class="alt" data-act="backup">Download backup</button><label class="btn alt" style="display:inline-flex">Restore backup<input type="file" id="m-restore-file" data-chg="restore" accept="application/json,.json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0"></label></div></section></div>`;
+    <h2>Your data</h2><p class="dim">A JSON backup includes your profile, saved searches, company notes, applications and résumé PDFs. Keep it private. Restore adds missing records and asks before changing your profile. CSV exports the application list only.</p><div class="row"><button class="alt" data-act="csv">Download spreadsheet (CSV)</button><button class="alt" data-act="backup">Download backup</button><label class="btn alt" style="display:inline-flex">Restore backup<input type="file" id="m-restore-file" data-chg="restore" accept="application/json,.json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0"></label></div></section></div>`;
   },
 };
 function render() {
@@ -266,13 +368,18 @@ function render() {
 
   /* Typing survives a redraw: the focused field keeps its text and cursor. */
   const f = document.activeElement, keep = main.contains(f) && f.id ? { id: f.id, v: f.value, a: f.selectionStart, b: f.selectionEnd, box: f.type === 'checkbox' || f.type === 'file' } : null;
+  const checked=S.view==='find'&&$('#f-role')&&document.querySelector('input[name=platform][data-t]')?[...document.querySelectorAll('input[name=platform]:checked')].map(e=>e.value):null;
   const typed = S.view === 'find' ? ['f-role', 'f-loc', 'f-type','f-city'].map(id => [$('#' + id), id]).filter(x => x[0] && x[0].dataset.t).map(([e, id]) => [id, e.value]) : [];
   main.innerHTML = put(V[S.view]());
+  if(checked){
+    for(const box of document.querySelectorAll('input[name=platform]')){box.checked=checked.includes(box.value);box.dataset.t=1;}
+    main.querySelector('summary').textContent='Choose sources · '+checked.length+' selected';
+  }
   if(S.view==='find'&&$('#filter-results'))filterResults();
   for (const [id, v] of typed) { const e = $('#' + id); if (e) { e.value = v; e.dataset.t = 1; } }
   if (keep) { const e = document.getElementById(keep.id); if (e) { if (!keep.box && e.value !== keep.v) e.value = keep.v; e.focus({ preventScroll: true }); try { e.setSelectionRange(keep.a, keep.b); } catch {} } }
 }
-const repaint = () => { render(); if (sheet.open && S.open && S.open !== 'add') drawSheet(); };
+
 
 /* ---------- one job ---------- */
 function drawSheet() {
@@ -283,7 +390,8 @@ function drawSheet() {
   const F = (k, label, type = 'text', extra = '') => h`<label>${label}<input id="j-${k}" type="${type}" data-chg="job" data-k="${k}" value="${j[k] || ''}" ${new Raw(extra)}></label>`;
   sheet.innerHTML = put(h`<div class="shead"><div><h2>${j.title}</h2><p>${[j.company, j.location, srcName(j.source)].filter(Boolean).join(', ')}</p></div><button class="alt" data-act="close">Close</button><div class="row" style="grid-column:1/-1">${ext(j.url) && h`<a class="btn" href="${ext(j.url)}" target="_blank" rel="noopener">${j.stage === 'saved' ? 'Open and apply' : 'Open posting'}</a>`}${j.stage === 'saved' && h`<button class="alt" data-act="applied">I have applied</button>`}<div style="width:190px">${stageSel(j,'sheet-stage')}</div></div></div>
   <div class="sbody">
-  <section><h2>Job information</h2>${info(j)}<label>Job description<textarea id="j-jd" data-chg="job" data-k="jd" placeholder="Open the posting, copy the whole description and paste it here">${j.jd}</textarea></label>${signs.length > 0 && h`<p class="warn">Check this one before you apply. The posting ${signs.join(', and ')}. Real employers do not charge interns.</p>`}</section>
+  <section><h2>Job information</h2>${info(j)}
+  ${j.company&&h`<div><button class="alt" data-act="employer">View company and notes</button></div>`}<label>Job description<textarea id="j-jd" style="min-height:230px" data-chg="job" data-k="jd" placeholder="Open the posting, copy the whole description and paste it here">${j.jd}</textarea></label>${signs.length > 0 && h`<p class="warn">Check this one before you apply. The posting ${signs.join(', and ')}. Real employers do not charge interns.</p>`}</section>
   ${Object.values(docs).some(Boolean) && h`<section><h2>Saved writing</h2>${Object.entries(docs).map(([k,v])=>h`<label>${k}<textarea id="d-${k}" data-k="${k}" data-chg="doc">${v}</textarea></label>`)}</section>`}
   <section><h2>Ask for a referral</h2><div class="row"><a class="btn alt" href="${people((j.company || j.title) + ' ' + (j.role || ''))}" target="_blank" rel="noopener">Find people there</a><a class="btn alt" href="${people((j.company || j.title) + ' recruiter')}" target="_blank" rel="noopener">Find recruiters</a></div></section>
   <section><h2>Apply by email</h2><div class="g2">${F('email', 'Send to', 'email', 'autocomplete="off"')}<label>Resume to attach<select id="j-resumeId" data-chg="job" data-k="resumeId">${S.resumes.length ? opts(Object.fromEntries(S.resumes.map(x => [x.id, x.name])), r?.id) : h`<option value="">No resume uploaded</option>`}</select></label></div>${F('mailSubject', 'Subject')}<label>Message<textarea id="j-mailBody" data-chg="job" data-k="mailBody" style="min-height:220px">${j.mailBody}</textarea></label><div class="row"><button data-act="eml">Download draft (.eml)</button><button class="link" data-act="copyMail">Copy</button></div><small>${r ? 'Attaches '+r.name+'.pdf.' : 'No PDF attached.'} Open in a compatible mail app and review before sending.</small>${ext(j.draftUrl) && h`<div class="row"><a class="btn" href="${ext(j.draftUrl)}" target="_blank" rel="noopener">Open draft in Gmail</a>${j.stage === 'saved' && h`<button class="alt" data-act="applied">I sent it</button>`}</div>`}</section>
@@ -310,7 +418,7 @@ const A = {
   stage: e => { S.stage = e.dataset.v; S.q = ''; $('#t-q').value = ''; render(); },
   snooze: e => { saveJob(e.dataset.id, { nextAt: ymd(Date.now() + 3 * DAY) }); render(); },
   applied: () => {setStage(S.open,'applied');drawSheet();},
-  ...findActions,
+  ...findActions, ...extras,
   eml: () => {
     const j=job(S.open);
     if (!j.mailBody?.trim()) return toast('Write a message first.');
@@ -337,6 +445,16 @@ function save(filename,data) {
 }
 const C = {
   filter:filterResults,
+  companyProfile:e=>{
+    let p=profile(S.company);
+    if(e.dataset.k==='website' && e.value.trim() && !ext(e.value)){
+      e.value=p.website||'';return toast('Enter a valid http or https website.');
+    }
+    if(!p.name){p.name=S.company;S.companies.push(p);}
+    p[e.dataset.k]=e.value.trim();
+    persist();
+    if(e.dataset.k==='website')render();
+  },
   platform:e=>{e.closest('details').querySelector('summary').textContent='Choose sources · '+document.querySelectorAll('input[name=platform]:checked').length+' selected';},
   stage: e => { setStage(e.dataset.id,e.value); if (sheet.open) drawSheet(); },
   trackRole: e => {S.trackRole=e.value;render();},
@@ -366,6 +484,8 @@ const C = {
       if(S.me.type==='both') S.me.type='any';
       found=null;
     }
+    for(const c of d.companies)if(!profile(c.name).name)S.companies.push(c);
+    for(const p of d.searches)if(!S.searches.some(s=>sameQuery(s,p)))S.searches.push(p);
     S.jobs.push(...jobs);S.resumes.push(...resumes);render();
     if (await persist()) toast(`Restored ${plural(jobs.length,'job')} and ${plural(resumes.length,'résumé')}.`);
   },
@@ -374,7 +494,7 @@ const SUB = { search: runSearch, add: async () => { const g = k => $('#a-' + k).
 const safe = (fn, e, ev) => Promise.resolve().then(() => fn?.(e, ev)).catch(x => { console.error(x); toast('Something went wrong. Try again.'); });
 document.addEventListener('click', ev => { const e = ev.target.closest('[data-act]'); if (e && !e.disabled) safe(A[e.dataset.act], e, ev); });
 document.addEventListener('change', ev => { const e = ev.target; if (e.dataset.chg) safe(C[e.dataset.chg], e, ev); });
-document.addEventListener('input', ev => { const e = ev.target; e.dataset.t = 1; if(e.id==='filter-results') {filterResults();return;} if (e.dataset.inp === 'q') { S.q = e.value; render(); } });
+document.addEventListener('input', ev => { const e = ev.target; e.dataset.t = 1; if(e.id==='company-filter'){S.companyFilter=e.value;render();return;} if(e.id==='filter-results') {filterResults();return;} if (e.dataset.inp === 'q') { S.q = e.value; render(); } });
 document.addEventListener('submit', ev => { ev.preventDefault(); safe(SUB[ev.target.dataset.sub], ev.target); });
 for (const t of ['dragover', 'dragleave', 'drop']) document.addEventListener(t, ev => { const d = ev.target.closest?.('#drop'); if (t !== 'dragleave') ev.preventDefault(); $('#drop')?.classList.toggle('on', !!d && t === 'dragover'); if (t === 'drop' && d) upload(ev.dataTransfer.files[0]); });
 const route = () => { const v = location.hash.slice(1), was = S.view; S.view = Object.hasOwn(VIEWS,v) ? v : 'today'; S.sure = ''; render(); if (was && was !== S.view) scrollTo(0, 0); };
@@ -383,7 +503,7 @@ addEventListener('hashchange', route);
 async function start() {
   try {
     const data=await workspace.load();
-    S.jobs=data.jobs;
+    S.jobs=data.jobs;S.companies=data.companies;S.searches=data.searches;
     S.me={...BASE,...data.me};
     if(!Array.isArray(data.me.sources)||!data.me.discoveryVersion) S.me.sources=[...new Set(['youth','himalayas',...S.me.sources])];
     if(S.me.type==='both')S.me.type='any';

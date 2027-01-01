@@ -28,7 +28,13 @@ const workspace = (() => {
         typeof r.pdf !== 'string' || !/^JVBERi0[A-Za-z0-9+/=]+$/.test(r.pdf)) throw Error('Unexpected résumé format.');
     }
     for (const records of [data.jobs,resumes]) if (new Set(records.map(x=>x.id)).size !== records.length) throw Error('Duplicate record IDs.');
-    return {me,jobs:data.jobs,resumes};
+    const {companies=[],searches=[]}=data;
+    if(!Array.isArray(companies)||companies.some(c=>!c||typeof c.name!=='string'||!stringFields(c,['notes','website'])))
+      throw Error('Invalid companies.');
+    if(!Array.isArray(searches)||searches.some(p=>!p||typeof p.role!=='string'||!Array.isArray(p.sources)||
+      !p.sources.every(id=>sourceById(id))||!Array.isArray(p.seen)||!stringFields(p,['city','location','type'])))
+      throw Error('Invalid saved searches.');
+    return {me,jobs:data.jobs,resumes,companies,searches};
   }
   async function load() {
     const r = await fetch('/records', {headers});

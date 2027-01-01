@@ -46,14 +46,6 @@ function postedFromUrl(u, now = Date.now()) {
   if (id === 'internshala') { const m = p.match(/(\d{10})\/?$/); if (m) t = +m[1] * 1000; }
   return t > now - 15 * 365 * DAY && t < now + 2 * DAY ? t : null;
 }
-/* LinkedIn numbers its postings in order; the low ones are long closed. */
-const LINKEDIN_OLD = 4.2e9;
-function looksClosed(item, now = Date.now()) {
-  if (item.postedAt) return now - item.postedAt > 60 * DAY;
-  const m = String(item.url).match(/linkedin\.com\/jobs\/view\/(\d+)/);
-  return !!m && +m[1] < LINKEDIN_OLD;
-}
-
 function parseTitle(title, id) {
   const t = String(title || '').replace(/\s*\|\s*(LinkedIn|Unstop|Internshala|Naukri\.com|Indeed.*)\s*$/i, '').replace(/\s+/g, ' ').trim();
   let m;
@@ -62,52 +54,14 @@ function parseTitle(title, id) {
   if (m = t.match(/^(.+?) at (.+)$/i)) return { title: m[1], company: m[2], location: '' };
   return { title: t, company: '', location: '' };
 }
-function readJson(text) {
-  const t = String(text || ''), tries = [t, (t.match(/```(?:json)?\s*([\s\S]*?)```/) || [])[1]];
-  for (const [o, c] of ['[]', '{}']) { const a = t.indexOf(o), b = t.lastIndexOf(c); if (a >= 0 && b > a) tries.push(t.slice(a, b + 1)); }
-  for (const x of tries) if (x) try { return JSON.parse(x); } catch {}
-  return null;
-}
-const str = (v, n = 200) => typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\s+/g, ' ').trim().slice(0, n) : '';
-const roleWords = r => String(r).toLowerCase().split(/[^a-z0-9+#.]+/).filter(w => w.length > 2 && !/^(intern|internship|job|jobs|and|the|for|role)$/.test(w));
-
-/* Only links the search itself returned count as confirmed. Claude's list adds detail to them. */
-function mergeSearch(text, sources, src, role, now = Date.now()) {
-  const found = new Map(), out = new Map(), words = roleWords(role);
-  for (const s of sources || []) if (isPosting(s.url, src.id)) found.set(canon(s.url), s);
-  const list = readJson(text), rows = Array.isArray(list) ? list : Array.isArray(list?.jobs) ? list.jobs : [];
-  const add = (url, title, more, confirmed) => {
-    const p = parseTitle(found.get(url)?.title || title, src.id), posted = postedFromUrl(url, now), said = Date.parse(more.posted || '');
-    const it = { url, source: src.id, title: str(more.title) || p.title || 'Untitled posting', company: str(more.company, 120) || p.company, location: str(more.location, 120) || p.location, pay: str(more.pay, 80), postedAt: posted || (said > now - 5 * 365 * DAY && said < now + DAY ? said : null), dateFrom: posted ? 'link' : said ? 'search' : '', confirmed };
-    it.old = looksClosed(it, now); out.set(url, it);
-  };
-  for (const r of rows) { if (!r || !isPosting(r.url, src.id)) continue; const u = canon(r.url); if (!out.has(u)) add(u, str(r.title), r, found.has(u)); }
-  for (const [u, s] of found) if (!out.has(u) && (!words.length || words.some(w => String(s.title).toLowerCase().includes(w) || u.toLowerCase().includes(w)))) add(u, s.title, {}, true);
-  return [...out.values()].filter(i => !tooSenior(i.title, role));
-}
-/* Indeed's connector answers in Markdown, one "**Label:** value" per line. */
-function indeedRows(text) {
-  return String(text || '').split(/(?=\*\*Job Title:\*\*)/).map(b => {
-    const g = k => { const v = (b.match(new RegExp('\\*\\*' + k + ':\\*\\*[ \\t]*(.*)')) || [])[1]?.trim() || ''; return /^(N\/A|None)$/i.test(v) ? '' : v; };
-    const url = safeUrl(g('View Job URL'))?.href, posted = Date.parse(g('Posted on'));
-    return url && g('Job Title') ? { url, source: 'indeed', title: str(g('Job Title')), company: str(g('Company'), 120), location: str(g('Location'), 120), pay: str(g('Compensation'), 80), postedAt: posted || null, dateFrom: posted ? 'link' : '', confirmed: true, old: false, ref: str(g('Job Id'), 60) } : null;
-  }).filter(Boolean);
-}
-function indeedDetail(text) {
-  const t = String(text || ''), g = k => (t.match(new RegExp('\\*\\*' + k + ':\\*\\*[ \\t]*(.*)')) || [])[1]?.trim() || '';
-  return { title: (t.match(/^#+\s*(.+)$/m) || [])[1]?.trim() || '', company: g('Company'), jd: t.replace(/^[\s\S]*\*\*Compensation:\*\*.*\n/, '').split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim() };
-}
-const low = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const low = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
 /* Indeed hands out a new short link for the same job each time, so match on the job itself. */
 const same = (a, b) => low(a.title) === low(b.title) && low(a.company) === low(b.company) && !!low(a.company);
-const itemKey = i => i.source === 'indeed' && i.company ? [low(i.title), low(i.company), low(i.location).split(' ')[0]].join('|') : i.url;
-const SENIOR = /\b(senior|sr|lead|manager|principal|head|director|architect|staff|l[2-5]|[3-9]\+? years?)\b/i;
-const tooSenior = (title, role) => SENIOR.test(title) && !SENIOR.test(role);
 const liveLinks = (role, loc, type, days) => {
   const q = encodeURIComponent, intern = type === 'intern', r = role + (intern && !/intern/i.test(role) ? ' intern' : '');
   return {
     linkedin: `https://www.linkedin.com/jobs/search/?keywords=${q(r)}&location=${q(loc)}&f_TPR=r${days * 86400}${type==='any'?'':'&f_E='+(intern?1:2)}&sortBy=DD`,
-    naukri: `https://www.naukri.com/${slug(role)}${intern ? '-internship' : ''}-jobs-in-${slug(loc)}?jobAge=${days}${type==='fresher' ? '&experience=0' : ''}`,
+    naukri: `https://www.naukri.com/${slug(role)}${intern && !/intern/i.test(role) ? '-internship' : ''}-jobs-in-${slug(loc)}?jobAge=${days}${type==='fresher' ? '&experience=0' : ''}`,
     indeed: `https://in.indeed.com/jobs?q=${q(r)}&l=${q(loc)}&sort=date&fromage=${days}`,
     internshala: type==='any' ? 'https://internshala.com/jobs/keywords-'+q(role)+'/' : intern ? `https://internshala.com/internships/keywords-${q(role)}/` : `https://internshala.com/fresher-jobs/keywords-${q(role)}/`,
     unstop: intern ? 'https://unstop.com/internships' : 'https://unstop.com/jobs',
@@ -120,4 +74,4 @@ const scamSigns = t => SCAM.filter(([re]) => re.test(t || '')).map(x => x[1]);
 const ymd = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const fromYmd = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
 const csv = rows => rows.map(r => r.map(v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
-if (typeof module !== 'undefined') module.exports = { SOURCES, sourceById, slug, hash, sourceOf, canon, isPosting, postedFromUrl, looksClosed, parseTitle, readJson, mergeSearch, indeedRows, indeedDetail, same, itemKey, tooSenior, liveLinks, scamSigns, ymd, fromYmd, csv };
+if (typeof module !== 'undefined') module.exports = { SOURCES, sourceById, slug, hash, sourceOf, canon, isPosting, postedFromUrl, parseTitle, same, liveLinks, scamSigns, ymd, fromYmd, csv };

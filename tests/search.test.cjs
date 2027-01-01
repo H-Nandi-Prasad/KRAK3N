@@ -38,3 +38,23 @@ test('indexed boards only admit real listing paths on the chosen domain',async t
   const r=await search({role:'librarian',sources:['linkedin']},'fixture');
   assert.deepEqual(r.rows.map(j=>j.url),[urls[0]]);
 });
+
+test('company research returns close names only and never sends job notes',async t=>{
+  t.mock.method(global,'fetch',async url=>{
+    assert.match(url,/en.wikipedia.org/);
+    assert(!url.includes('confidential'));
+    return Response.json({query:{pages:['Example','Unrelated','Exampleton'].map((title,index)=>({
+      title,index,extract:'Example public excerpt',fullurl:'https://en.wikipedia.org/wiki/'+title
+    }))}});
+  });
+  const list=await require('../search.cjs').company({name:'Example Inc',notes:'confidential'});
+  assert.deepEqual(list.map(x=>x.title),['Example']);
+});
+test('any level preserves keywords and career-only roles do not require AI',async t=>{
+  t.mock.method(global,'fetch',async (url,opts)=>{
+    assert.equal(JSON.parse(opts.body).query,'Legal intern');
+    return Response.json({results:[]});
+  });
+  const r=await search({role:'Legal intern',country:'india',sources:['youth']});
+  assert.equal(r.reports[0].count,0);
+});
