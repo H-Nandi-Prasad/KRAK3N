@@ -25,6 +25,7 @@ On other systems, run `node server.cjs` from this folder and open the same addre
 ### Pay and role filters
 
 Search first, then use the platform buttons above the list to switch between the sites that returned postings. Each button shows a count for your current filters. Select **All platforms** to return to the combined list.
+Use **Date posted** to remove stale or missing posting dates, and sort loaded postings by relevance, recency, pay, deadline or experience. Copy a posting link or hide an irrelevant result directly from the search list.
 
 **Greater than** is selected by default. Enter a stipend or salary to filter the loaded results immediately, or choose **Less than** for an upper limit. Leave Amount blank for all pay levels. **Clear pay** resets the threshold. When you change the role, job type, location or selected search sites, press **Search jobs** again. Select monthly, yearly or lakhs per year (INR only). For example, ₹3 lakh per year equals ₹25,000 per month. With a strict comparison, the entire advertised range must qualify. A ₹10,000–15,000 monthly stipend does not qualify for either side of ₹12,000. Missing pay, unknown periods and different currencies are excluded while filtering. Kraken does not convert currencies. Published figures may be gross compensation or stipends. Check the source for payment conditions.
 

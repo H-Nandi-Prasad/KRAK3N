@@ -145,6 +145,8 @@ async function boardSearch(id,p,key) {
 async function search(input,key) {
   const role=plain(input.role,100),type=input.type??'any';
   if(!filters.types.includes(type))throw Error('Invalid employment type');
+  const date=String(input.date??'any');
+  if(!['any','24h','3d','7d','14d','30d'].includes(date))throw Error('Invalid date filter');
   const country=/^(in|india)$/i.test(input.country)?'India':plain(input.country,64),city=plain(input.city,64);
   const q=filters.queryFor(role,type);
   const filter=filters.parseFilter(input);
@@ -156,6 +158,13 @@ async function search(input,key) {
       const result=await fn();
       const candidates=result.rows.filter(j=>https(j.url)&&j.title&&(!j.expires||j.expires>Date.now())&&
         (!j.deadline||j.deadline>=new Date().toISOString().slice(0,10))&&filters.typeMatch(j,type))
+        .filter(j=>{
+          if(date==='any')return true;
+          const posted=Number(j.postedAt||j.updatedAt||0);
+          if(!posted)return false;
+          const hours=({ '24h':24,'3d':72,'7d':168,'14d':336,'30d':720 })[date];
+          return posted>=Date.now()-hours*60*60*1000;
+        })
         .filter(j=>!city||cityMatches(j.location,city))
         .map(j=>({...j,match:filters.matchPosting(j,q)})).filter(j=>j.match)
         .map(j=>({...j,title:plain(j.title,240),company:plain(j.company,160),location:plain(j.location,180)}));

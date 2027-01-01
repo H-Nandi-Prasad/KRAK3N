@@ -29,6 +29,17 @@ test('isolate source errors, filter expired listings, keep original application 
   assert.equal(r.rows[0].url,url);
   assert(r.reports.some(x=>x.failed));
 });
+test('date posted excludes listings with missing or stale posting timestamps',async t=>{
+  t.mock.method(global,'fetch',async()=>Response.json({jobs:[
+    {title:'Chef',companyName:'Example',applicationLink:'https://himalayas.app/companies/example/jobs/new',pubDate:Math.floor(Date.now()/1000)-3600},
+    {title:'Chef',companyName:'Example',applicationLink:'https://himalayas.app/companies/example/jobs/old',pubDate:Math.floor(Date.now()/1000)-3*24*3600},
+    {title:'Chef',companyName:'Example',applicationLink:'https://himalayas.app/companies/example/jobs/unknown'}
+  ]}));
+  const r=await search({role:'Chef',country:'Any',sources:['himalayas'],date:'24h'});
+  assert.equal(r.rows.length,1);
+  assert.match(r.rows[0].url,/new$/);
+  await assert.rejects(search({role:'Chef',sources:['himalayas'],date:'last-week'}));
+});
 test('ignore untrusted job references',async()=>{
   await assert.rejects(details({source:'career',ref:'http://localhost/1'}));
 });

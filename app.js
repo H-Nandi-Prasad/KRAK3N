@@ -16,9 +16,17 @@ const tEl = $('#toast'); let toastT; const toast = m => { const t = tEl; t.textC
 const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Your browser blocked copying. Select the text and copy it.'); } };
 
 /* ---------- state ---------- */
-const STAGES = [['saved', 'To apply'], ['applied', 'Applied'], ['interview', 'Test or interview'], ['offer', 'Offer'], ['closed', 'Closed']];
+const STAGES = [
+  ['saved','Interested / saved'],['planning','Planning to apply'],['applied','Applied'],
+  ['assessment','Assessment scheduled'],['assessment_done','Assessment completed'],
+  ['shortlisted','Shortlisted'],['interview','Interview scheduled'],['interview_done','Interview completed'],
+  ['waiting','Waiting for response'],['offer','Offer received'],['accepted','Accepted'],
+  ['rejected','Rejected'],['withdrawn','Withdrawn'],['closed','Closed']
+];
 const stageName = id => STAGES.find(s => s[0] === id)?.[1] || id;
 const TYPES = {any:'All jobs',intern:'Internship',full:'Full-time',part:'Part-time',contract:'Contract',fresher:'Entry level'};
+const DATES = {any:'Any time','24h':'Last 24 hours','3d':'Last 3 days','7d':'Last 7 days','14d':'Last 14 days','30d':'Last 30 days'};
+const SORTS = {relevant:'Most relevant',recent:'Most recent',salary_high:'Highest salary',salary_low:'Lowest salary',deadline:'Application deadline',experience:'Required experience'};
 const OPS = {gt:'Greater than',lt:'Less than'};
 const PERIODS = {monthly:'Per month',annual:'Per year',lpa:'Lakhs per year'};
 const MONEY = {INR:'INR · ₹',USD:'USD · $',EUR:'EUR · €',GBP:'GBP · £',CAD:'CAD',AUD:'AUD'};
@@ -41,7 +49,7 @@ function updatePay(){
   filterResults();
 }
 const VIEWS = { find: 'Find', today: 'Today', track: 'Applications', companies:'Companies', resumes: 'Resumes', setup: 'Setup' };
-const BASE = { ...payDefaults, name: '', about: '', role: '', location: 'India', city:'', type: 'any', target: 10, followDays: 7, sources: SOURCES.map(s => s.id) };
+const BASE = { ...payDefaults, name: '', about: '', role: '', location: 'India', city:'', type: 'any', date:'any', sort:'relevant', target: 10, followDays: 7, sources: SOURCES.map(s => s.id) };
 const S = { searches:[],companies:[],company:'',companyFilter:'',jobs: [], resumes: [], me: { ...BASE }, view: '', stage: 'all', trackRole: '', q: '', open: '', busy: {}, sure: '', ready: false };
 const job = id => S.jobs.find(j => j.id === id);
 const resume = id => S.resumes.find(r => r.id === id) || S.resumes.find(r => r.id === S.me.resumeId) || S.resumes[0];
@@ -76,9 +84,9 @@ async function addJob(x, stage = 'saved') {
 function setStage(id, stage) {
   const j = job(id); if (!j || j.stage === stage) return;
   const p = { stage, log: logged(j, 'Moved to ' + stageName(stage)) };
-  if (stage !== 'saved' && stage !== 'closed' && !j.appliedAt) p.appliedAt = Date.now();
+  if (!['saved','planning','closed'].includes(stage) && !j.appliedAt) p.appliedAt = Date.now();
   if (stage === 'applied') Object.assign(p, { nextAt: ymd(Date.now() + S.me.followDays * DAY), nextWhat: 'Follow up' });
-  if (stage === 'interview' || stage === 'offer') { p.repliedAt = j.repliedAt || Date.now(); p.nextAt = ''; p.nextWhat = ''; }
+  if (['interview','interview_done','offer','accepted','rejected'].includes(stage)) { p.repliedAt = j.repliedAt || Date.now(); p.nextAt = ''; p.nextWhat = ''; }
   if (stage === 'closed' || stage === 'saved') Object.assign(p, { nextAt: '', nextWhat: '' });
   if (stage === 'saved') Object.assign(p,{appliedAt:null,repliedAt:null});
   saveJob(id, p); render();
@@ -231,7 +239,7 @@ function formPay(){
 function readFilters(){
   const role=$('#f-role').value.trim(),location=$('#f-loc').value.trim(),city=$('#f-city').value.trim();
   const sources=[...document.querySelectorAll('input[name=platform]:checked')].map(e=>e.value);
-  return {role,location,city,type:$('#f-type').value,sources,...formPay()};
+  return {role,location,city,type:$('#f-type').value,date:$('#f-date')?.value||'any',sort:$('#f-sort')?.value||'relevant',sources,...formPay()};
 }
 async function runSearch(){
   const query=readFilters();
@@ -239,7 +247,7 @@ async function runSearch(){
   if(!$('#f-amount').reportValidity())return;
   try{krakenFilters.parseFilter(query);}catch{return toast('Check the pay amount and period.');}
   for(const el of main.querySelectorAll('[data-t]'))delete el.dataset.t;
-  const current=found={query,rows:[],reports:[],page:0,busy:true,provider:'',filter:''};
+  const current=found={query,rows:[],reports:[],page:0,busy:true,provider:'',filter:'',hidden:new Set(),sort:query.sort||'relevant'};
   // No profile, saved jobs or previous searches are used to discover postings.
   await fetchPage(current);
 }
@@ -248,7 +256,7 @@ async function fetchPage(current) {
   try{
     const {role,location,city,type,sources}=current.query;
     // Keep a transient set of role matches so edits to pay never require a new request.
-    const data=await request('search',{role,country:location,city,type,sources:current.next||sources,page:current.page+1,internCursor:current.internCursor});
+    const data=await request('search',{role,country:location,city,type,date:current.query.date||'any',sources:current.next||sources,page:current.page+1,internCursor:current.internCursor});
     if(current!==found)return;
     current.page++;
     current.next=data.next;current.internCursor=data.internCursor;
@@ -273,18 +281,36 @@ function platformName(j){
 function why(j){
   return j.match?.reason&&h`<small class="why">${j.match.reason}</small>`;
 }
+function salaryValue(j) {
+  if(!j.comp||(!Number.isFinite(j.comp.lo)&&!Number.isFinite(j.comp.hi)))return null;
+  return Number.isFinite(j.comp.lo)?j.comp.lo:Number.isFinite(j.comp.hi)?j.comp.hi:null;
+}
+function experienceValue(j) {
+  const text=String(j.experience||'');
+  const m=text.match(/(\d+)/);
+  return m?Number(m[1]):-1;
+}
+function sortRows(rows,sort) {
+  const copy=[...rows];
+  if(sort==='recent')return copy.sort((a,b)=>(b.postedAt||b.updatedAt||0)-(a.postedAt||a.updatedAt||0));
+  if(sort==='salary_high')return copy.sort((a,b)=>(salaryValue(b)??-1)-(salaryValue(a)??-1));
+  if(sort==='salary_low')return copy.sort((a,b)=>(salaryValue(a)??Number.MAX_SAFE_INTEGER)-(salaryValue(b)??Number.MAX_SAFE_INTEGER));
+  if(sort==='deadline')return copy.sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999'));
+  if(sort==='experience')return copy.sort((a,b)=>experienceValue(a)-experienceValue(b));
+  return copy.sort((a,b)=>(a.match?.rank??99)-(b.match?.rank??99)||((b.postedAt||b.updatedAt||0)-(a.postedAt||a.updatedAt||0)));
+}
 function showRow(j,i){
   return h`<li data-i="${i}"><div class="result"><h3><button data-act="peek" data-i="${i}">${j.title}</button></h3>
     <p>${[j.company,j.location].filter(Boolean).join(' · ')}</p>
     ${why(j)}
     <div class="meta">${j.fresh&&h`<b>New</b>`}${outside(j.sourceUrl||j.url,platformName(j))}${[j.kind,j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div>
-    </div><div class="pay-result"><strong>${j.pay||'Pay not listed'}</strong><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></div></li>`;
+    </div><div class="pay-result"><strong>${j.pay||'Pay not listed'}</strong><div class="row"><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button><button class="link" data-act="copyJob" data-i="${i}">Copy link</button><button class="link" data-act="hideJob" data-i="${i}">Hide</button></div></div></li>`;
 }
 function filterResults(){
   if(!found||!$('#matches'))return;
   const input=readFilters(), f=found;
   const {role,city,type,location,sources}=f.query;
-  const stale=role!==input.role||city!==input.city||type!==input.type||location!==input.location||sources.join()!==input.sources.join();
+  const stale=role!==input.role||city!==input.city||type!==input.type||location!==input.location||f.query.date!==input.date||sources.join()!==input.sources.join();
   $('#search-changed').hidden=!stale;
   $('#result-area').hidden=stale;
   if(stale)return;
@@ -295,7 +321,7 @@ function filterResults(){
   if(!invalid)Object.assign(f.query,pay);
   const q=($('#filter-results')?.value||'').toLowerCase().trim();
   f.filter=$('#filter-results')?.value||'';
-  const counts=new Map(), visible=[];
+  const counts=new Map();
   let missing=0, total=0;
   for(let i=0;i<f.rows.length;i++){
     const j=f.rows[i], name=platformName(j);
@@ -306,8 +332,16 @@ function filterResults(){
       continue;
     }
     total++;counts.set(name,counts.get(name)+1);
-    if(!f.provider||name===f.provider)visible.push(showRow(j,i));
   }
+  let indexed=[];
+  for(let i=0;i<f.rows.length;i++){
+    const j=f.rows[i], name=platformName(j);
+    if(f.hidden?.has(canon(j.url)))continue;
+    if((j.title+' '+j.company+' '+j.location+' '+j.skills+' '+(j.match?.reason||'')).toLowerCase().includes(q) &&
+      krakenFilters.accepts(j.comp,limit) && (!f.provider||name===f.provider))indexed.push({j,i});
+  }
+  indexed=sortRows(indexed.map(x=>x.j),f.query.sort||'relevant').map(j=>({j,i:f.rows.indexOf(j)}));
+  const visible=indexed.map(x=>showRow(x.j,x.i));
   $('#matches').innerHTML=put(visible);
   $('#result-count').textContent=f.busy&&!visible.length?'Searching…':visible.length+(visible.length===1?' match':' matches');
   $('#pay-applied').textContent=invalid?'Check the amount':payString(pay);
@@ -338,6 +372,8 @@ function showFind(){
     <label>Job type<select id="f-type" data-chg="pay">${opts(TYPES,m.type)}</select></label>
     <label>Country<input id="f-loc" maxlength="64" placeholder="Any country" value="${m.location}"></label>
     <label>City (optional)<input id="f-city" maxlength="64" value="${m.city||''}"></label>
+    <label>Date posted<select id="f-date" data-chg="pay">${opts(DATES,m.date||'any')}</select></label>
+    <label>Sort results<select id="f-sort" data-chg="sort">${opts(SORTS,m.sort||'relevant')}</select></label>
     <button type="submit">Search jobs</button></div>
     <details><summary>Choose platforms · ${m.sources.length} selected</summary>
       <h3>Live results</h3><div class="stat">${live.map(id=>selector(sourceById(id)))}</div>
@@ -378,6 +414,14 @@ function showFind(){
 }
 
 const findActions={
+  copyJob:e=>copy(found.rows[Number(e.dataset.i)].url),
+  hideJob:e=>{
+    const j=found.rows[Number(e.dataset.i)];
+    found.hidden||(found.hidden=new Set());
+    found.hidden.add(canon(j.url));
+    filterResults();
+    toast('Job hidden from this search');
+  },
   sourceOnly:e=>{found.provider=e.dataset.name;filterResults();},
   clearPay:()=>{
     const amount=$('#f-amount');amount.value='';amount.dataset.t=1;
@@ -567,6 +611,9 @@ function save(filename,data) {
 }
 const C = {
   pay:updatePay,
+  sort:e=>{
+    if(found){found.query.sort=e.value;filterResults();}
+  },
 
   companyProfile:e=>{
     let p=profile(S.company);
