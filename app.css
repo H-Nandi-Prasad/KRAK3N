@@ -89,3 +89,28 @@ details>summary{list-style-position:inside}
 .report li{gap:4px 12px}
 @media(max-width:950px){.payform{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.query-run button{width:100%}.payform input,.payform select{padding-inline:7px}}
+
+.discover{padding-block:28px 18px}
+.discover .searchform{grid-template-columns:1.5fr 1fr 1fr 1fr minmax(126px,auto);margin:16px 0 5px}
+.discover details h3{margin-top:14px}
+.discover .stat{margin-top:2px;gap:2px 16px}
+.pay-panel{background:var(--soft);padding:18px max(5vw,16px);border-bottom:1px solid var(--line)}
+.pay-panel .payform{grid-template-columns:1.5fr 1fr 1fr 1fr minmax(126px,auto)}
+.pay-panel small{display:block;margin-top:7px}
+#result-area{padding-top:26px;grid-template-columns:minmax(0,2.2fr) minmax(250px,1fr);gap:5vw}
+#result-area .grid{gap:12px}
+#result-area .list>li{padding-block:16px}
+#matches{min-height:0}
+#matches:empty,#pay-applied:empty,#pay-unknown:empty,.research .grid:empty{display:none}
+.pay-result{display:grid;justify-items:end;gap:6px;font-size:14px}
+.pay-result strong{overflow-wrap:anywhere}
+.pay-result button{min-height:36px;font-size:14px}
+#platform-tabs .chip{min-height:38px;font-size:14px}
+#platform-tabs .chip[aria-pressed=true]{background:var(--field);color:var(--fink);border-color:var(--fink)}
+@media(max-width:960px){
+  #result-area{grid-template-columns:1fr}
+  .discover .searchform,.pay-panel .payform{grid-template-columns:1fr 1fr}
+  .discover .searchform button,.pay-panel button{grid-column:1/-1}
+  .pay-panel button{min-height:30px;padding:1px;justify-self:start}
+}
+@media(max-width:760px){.pay-result{display:flex;align-items:center;justify-content:space-between;gap:10px}}

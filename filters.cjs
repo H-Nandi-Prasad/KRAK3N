@@ -1,4 +1,5 @@
 'use strict';
+const krakenFilters=(()=>{
 // Comparisons use the same currency and time basis. Missing bounds stay unknown.
 const factors = {monthly:12,annual:1,weekly:52,fortnightly:26,lpa:100000};
 const types=['any','intern','full','part','contract','fresher'];
@@ -9,7 +10,9 @@ function parseFilter(input) {
   const {currency,period}=input;
   if(!['gt','lt'].includes(op)||!currencies.includes(currency)||!['annual','monthly','lpa'].includes(period)||
       (period==='lpa'&&currency!=='INR')||!/^\d{1,10}(?:\.\d{1,2})?$/.test(String(input.amount))) throw Error('Invalid compensation filter');
-  return {op,currency,value:Math.round(Number(input.amount)*factors[period]*100)};
+  const value=Math.round(Number(input.amount)*factors[period]*100);
+  if(!Number.isSafeInteger(value))throw Error('Invalid compensation filter');
+  return {op,currency,value};
 }
 function range(currency,period,min,max){
   if(!currency||!Object.hasOwn(factors,period))return null;
@@ -28,9 +31,12 @@ function lakh(value){
 function advertised(text){
   const value=String(text||'').trim();
   if(/^unpaid$/i.test(value))return range('INR','monthly',0,0);
+  const tokens=value.match(/₹|INR|USD|EUR|GBP|€|£|US\$|Rs\.?/gi)||[];
+  const currencyCode=s=>({'₹':'INR','RS':'INR','RS.':'INR','US$':'USD','€':'EUR','£':'GBP'})[s.toUpperCase()]||s.toUpperCase();
+  if(new Set(tokens.map(currencyCode)).size>1)return null;
   const m=value.match(/^(₹|INR|USD|EUR|GBP|€|£|US\$|Rs\.?)\s*([\d,]+(?:\.\d+)?)\s*(?:[-–—]\s*(?:₹|INR|USD|EUR|GBP|€|£|US\$|Rs\.?)?\s*([\d,]+(?:\.\d+)?))?\s*(?:\/|per\s+)(month|year|week|annum)$/i);
   if(!m)return null;
-  const code=m[1].toUpperCase(), currency=({'₹':'INR','RS':'INR','RS.':'INR','US$':'USD','€':'EUR','£':'GBP'})[code]||code;
+  const currency=currencyCode(m[1]);
   const period=({month:'monthly',week:'weekly',year:'annual',annum:'annual'})[m[4].toLowerCase()];
   return range(currency,period,m[2].replaceAll(',',''),(m[3]||m[2]).replaceAll(',',''));
 }
@@ -45,8 +51,11 @@ function snippetPay(text){
 }
 function accepts(r,f) {
   if(!f)return true;
-  if(!r||r.currency!==f.currency)return false;
-  return f.op==='gt' ? r.lo!=null&&r.lo>f.value : r.hi!=null&&r.hi<f.value;
+  if(!r||r.currency!==f.currency||!Number.isFinite(f.value))return false;
+  if([r.lo,r.hi].some(v=>v!=null&&(!Number.isSafeInteger(v)||v<0)))return false;
+  if(r.lo!=null&&r.hi!=null&&r.lo>r.hi)return false;
+  if(f.op!=='gt'&&f.op!=='lt')return false;
+  return f.op==='gt' ? Number.isFinite(r.lo)&&r.lo>f.value : Number.isFinite(r.hi)&&r.hi<f.value;
 }
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2015_]/g,'-')
   .replace(/\bcyber[\s-]+security\b/g,'cybersecurity').replace(/\b(front|back)[ -]+end\b/g,'$1end')
@@ -80,4 +89,6 @@ function queryFor(role,type) {
   if(type!=='any')q=q.replace(/\b(interns?|internships?|fresher|full[ -]?time|part[ -]?time|contract(?:or)?)\b/gi,' ').replace(/\s+/g,' ').trim();
   return q||role.trim();
 }
-module.exports={types,parseFilter,range,lakh,advertised,snippetPay,accepts,roleMatch,typeMatch,employment,queryFor};
+return {types,parseFilter,range,lakh,advertised,snippetPay,accepts,roleMatch,typeMatch,employment,queryFor};
+})();
+if(typeof module!=='undefined') module.exports=krakenFilters;

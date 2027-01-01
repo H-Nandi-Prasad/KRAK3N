@@ -91,3 +91,22 @@ test('board links reflect employment type instead of defaulting to entry level',
   assert(liveLinks('Nurse','Pune','intern',30).internshala.includes('/internships/'));
   assert(liveLinks('Nurse','Pune','full',30).naukri.includes('nurse-full-time-jobs-in-pune'));
 });
+
+test('stipend filtering excludes equality, absent minimum, malformed and mixed-currency pay',()=>{
+  const over=filter('gt',5000);
+  const rejected=[advertised('₹ 5,000 - 15,000 /month'),advertised('₹ 5,001 - USD 6,000 /month'),
+    advertised('₹ 5,000 /month'),range('INR','monthly',null,12000),
+    {lo:'6000001',hi:8000000,currency:'INR'},{lo:7000000,hi:6000000,currency:'INR'}];
+  for(const item of rejected)assert.equal(accepts(item,over),false);
+  assert.equal(accepts(advertised('₹ 5,000.01 /month'),over),true);
+});
+test('the browser and server use identical comparisons when filtering a loaded list',()=>{
+  const vm=require('node:vm');
+  const code=require('node:fs').readFileSync(require.resolve('../filters.cjs'),'utf8');
+  const browser=vm.runInNewContext(code+';krakenFilters');
+  const pay=['₹ 2,000 /month','₹ 5,000 - 8,000 /month','₹ 6,000 /month','Competitive'].map(advertised);
+  const apply=op=>pay.filter(item=>browser.accepts(item,filter(op,5000)));
+  assert.deepEqual(apply('gt'),[pay[2]]);
+  assert.deepEqual(apply('lt'),[pay[0]]);
+  assert.equal(pay.filter(item=>browser.accepts(item,null)).length,4);
+});

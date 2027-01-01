@@ -19,28 +19,28 @@ const copy = async t => { try { await navigator.clipboard.writeText(t); toast('C
 const STAGES = [['saved', 'To apply'], ['applied', 'Applied'], ['interview', 'Test or interview'], ['offer', 'Offer'], ['closed', 'Closed']];
 const stageName = id => STAGES.find(s => s[0] === id)?.[1] || id;
 const TYPES = {any:'All jobs',intern:'Internship',full:'Full-time',part:'Part-time',contract:'Contract',fresher:'Entry level'};
-const OPS = {any:'Any amount',gt:'Greater than',lt:'Less than'};
+const OPS = {gt:'Greater than',lt:'Less than'};
 const PERIODS = {monthly:'Per month',annual:'Per year',lpa:'Lakhs per year'};
 const MONEY = {INR:'INR · ₹',USD:'USD · $',EUR:'EUR · €',GBP:'GBP · £',CAD:'CAD',AUD:'AUD'};
 const payFields=['op','amount','currency','period'];
 const payDefaults={op:'any',amount:'',currency:'INR',period:'monthly'};
 function payString(p){
-  if(!p.op||p.op==='any')return '';
+  if(!p.op||p.op==='any'||p.amount==null||p.amount==='')return '';
   return [OPS[p.op],p.currency,Number(p.amount).toLocaleString(p.currency==='INR'?'en-IN':'en-US'),PERIODS[p.period]?.toLowerCase()].join(' ');
 }
 function updatePay(){
   if(!$('#f-op'))return;
-  const off=$('#f-op').value==='any';
   const type=$('#f-type').value;
   $('#pay-name').textContent=type==='intern'?'Stipend':type==='any'?'Salary or stipend':'Salary';
-  for(const k of ['amount','currency','period'])$('#f-'+k).disabled=off;
-  $('#f-amount').required=!off;
   const lpa=$('#f-currency').value==='INR';
   $('#f-period').querySelector('option[value=lpa]').disabled=!lpa;
   if(!lpa&&$('#f-period').value==='lpa')$('#f-period').value='annual';
-  $('#pay-help').textContent=off?'Choose a comparison to filter by pay.':'The entire pay range must qualify. Unlisted pay and other currencies are excluded.';
+  const greater=$('#f-op').value==='gt';
+  $('#pay-help').textContent=greater?'Enter an amount to show only postings whose minimum pay is higher.':'Enter an amount to show only postings whose maximum pay is lower.';
+  if($('#f-amount').value)$('#pay-help').textContent+=' Equal or undisclosed pay is excluded.';
+  filterResults();
 }
-const VIEWS = { today: 'Today', find: 'Find', track: 'Applications', companies:'Companies', resumes: 'Resumes', setup: 'Setup' };
+const VIEWS = { find: 'Find', today: 'Today', track: 'Applications', companies:'Companies', resumes: 'Resumes', setup: 'Setup' };
 const BASE = { ...payDefaults, name: '', about: '', role: '', location: 'India', city:'', type: 'any', target: 10, followDays: 7, sources: SOURCES.map(s => s.id) };
 const S = { searches:[],companies:[],company:'',companyFilter:'',jobs: [], resumes: [], me: { ...BASE }, view: '', stage: 'all', trackRole: '', q: '', open: '', busy: {}, sure: '', ready: false };
 const job = id => S.jobs.find(j => j.id === id);
@@ -66,7 +66,7 @@ async function addJob(x, stage = 'saved') {
   const dup = S.jobs.find(j => url && j.url ? canon(j.url) === canon(url) : same(j, x) && low(j.location) === low(x.location));
   if (dup) { toast('Already in your applications'); return dup.id; }
   const id = crypto.randomUUID();
-  const j = { title: x.title || 'Untitled role', company: x.company || '', location: x.location || '', url, source: x.source || sourceOf(url)?.id || 'other', role: x.role || S.me.role, pay: x.pay || '', postedAt: x.postedAt || null, deadline: x.deadline || '', jd: x.jd || '', notes: '', contact: '', email: x.email || '', ref: x.ref || '', stage: 'saved', addedAt: Date.now(), log: [{ at: Date.now(), text: 'Added' }] };
+  const j = { title: x.title || 'Untitled role', company: x.company || '', location: x.location || '', url, source: x.source || sourceOf(url)?.id || 'other', role: x.role || x.title || '', pay: x.pay || '', postedAt: x.postedAt || null, deadline: x.deadline || '', jd: x.jd || '', notes: '', contact: '', email: x.email || '', ref: x.ref || '', stage: 'saved', addedAt: Date.now(), log: [{ at: Date.now(), text: 'Added' }] };
   for(const k of ['website','companyUrl','sourceUrl','kind','skills','experience','updatedAt','expires','how','excerpt'])if(x[k])j[k]=x[k];
   S.jobs.push({ ...j, id });
   if (stage !== 'saved') setStage(id, stage);
@@ -143,7 +143,9 @@ function remember(current){
   const pin=S.searches.find(s=>sameQuery(s,current.query));
   if(!pin)return;
   const seen=new Set(pin.seen);
+  const pay=krakenFilters.parseFilter(current.query);
   for(const j of current.rows){
+    if(!krakenFilters.accepts(j.comp,pay))continue;
     const id=hash(canon(j.url));
     if(!seen.has(id))j.fresh=true;
     seen.add(id);
@@ -165,7 +167,11 @@ const extras={
   pin:()=>{
     const query=found.query;
     if(S.searches.some(s=>sameQuery(s,query)))S.searches=S.searches.filter(s=>!sameQuery(s,query));
-    else S.searches.unshift({...query,seen:found.rows.map(j=>hash(canon(j.url)))});
+    else {
+      const limit=krakenFilters.parseFilter(query);
+      const seen=found.rows.filter(j=>krakenFilters.accepts(j.comp,limit)).map(j=>hash(canon(j.url)));
+      S.searches.unshift({...query,seen});
+    }
     persist();render();
   },
   unpin:e=>{S.searches.splice(Number(e.dataset.i),1);persist();render();},
@@ -174,7 +180,7 @@ const extras={
     const pin={...payDefaults,...S.searches[e.dataset.i]};
     const {role,type,city,location,sources}=pin;
     for(const k of payFields)$('#f-'+k).value=pin[k];
-    updatePay();
+    if(pin.op==='any')$('#f-op').value='gt';
     for(const [k,v] of Object.entries({role,type,city,loc:location}))$('#f-'+k).value=v;
     for(const box of document.querySelectorAll('input[name=platform]'))box.checked=sources.includes(box.value);
     scrollTo(0,0);return runSearch();
@@ -199,7 +205,7 @@ function info(j){
   const named=(String(j.jd||'').match(/(?:^|\n)\s*company name\s*:\s*([^\n;]{2,100})/i)||[])[1];
   const conflict=named&&j.company&&low(named)!==low(j.company);
   return h`<div class="meta">
-    ${outside(j.sourceUrl||j.url,srcName(j.source))}
+    ${outside(j.sourceUrl||j.url,platformName(j))}
     ${[j.kind,j.experience && (j.source==='youth'?j.experience+' years':j.experience),j.pay,j.postedAt?'Posted '+date(j.postedAt):j.updatedAt?'Updated '+date(j.updatedAt):'',j.deadline?'Deadline '+j.deadline:''].filter(Boolean).map(v=>h`<span>${v}</span>`)}
   </div>
   ${conflict&&h`<p class="warn">The description names ${named}, while the listing shows ${j.company}. Verify the employer before applying.</p>`}
@@ -217,26 +223,32 @@ function detail(j){
     </section>${j.company&&h`<section><h2>About ${j.company}</h2>${companyLookup(j.company)}</section>`}</div>`);
 }
 const saved=j=>S.jobs.find(k=>k.url && canon(k.url)===canon(j.url));
-async function runSearch(){
-  const role=$('#f-role').value.trim(), location=$('#f-loc').value.trim(), city=$('#f-city').value.trim(), type=$('#f-type').value;
-  const sources=[...document.querySelectorAll('input[name=platform]:checked')].map(e=>e.value);
-  if(!role||!sources.length)return toast('Enter a role and choose at least one source.');
+function formPay(){
   const pay=Object.fromEntries(payFields.map(k=>[k,$('#f-'+k).value]));
-  if(pay.op==='any')pay.amount='';
-  else if(!$('#f-amount').reportValidity())return;
-  else pay.amount=String(Number(pay.amount));
-  const query={role,location,city,type,sources,...pay,discoveryVersion:2};
-  for(const id of ['f-role','f-city','f-loc','f-type',...payFields.map(k=>'f-'+k)])delete $('#'+id).dataset.t;
-  for(const box of document.querySelectorAll('input[name=platform]'))delete box.dataset.t;
-  const current=found={query,rows:[],reports:[],page:0,busy:true};
-  saveMe(query);
+  if(pay.op==='any'||!pay.amount)return {...pay,op:'any',amount:''};
+  return {...pay,amount:String(Number(pay.amount))};
+}
+function readFilters(){
+  const role=$('#f-role').value.trim(),location=$('#f-loc').value.trim(),city=$('#f-city').value.trim();
+  const sources=[...document.querySelectorAll('input[name=platform]:checked')].map(e=>e.value);
+  return {role,location,city,type:$('#f-type').value,sources,...formPay()};
+}
+async function runSearch(){
+  const query=readFilters();
+  if(!query.role||!query.sources.length)return toast('Enter a role and choose at least one platform.');
+  if(!$('#f-amount').reportValidity())return;
+  try{krakenFilters.parseFilter(query);}catch{return toast('Check the pay amount and period.');}
+  for(const el of main.querySelectorAll('[data-t]'))delete el.dataset.t;
+  const current=found={query,rows:[],reports:[],page:0,busy:true,provider:'',filter:''};
+  // No profile, saved jobs or previous searches are used to discover postings.
   await fetchPage(current);
 }
 async function fetchPage(current) {
   current.busy=true;current.error='';render();
   try{
-    const {role,location,city,type,sources,op,currency,amount,period}=current.query;
-    const data=await request('search',{role,country:location,city,type,op,currency,amount,period,sources:current.next||sources,page:current.page+1,internCursor:current.internCursor});
+    const {role,location,city,type,sources}=current.query;
+    // Keep a transient set of role matches so edits to pay never require a new request.
+    const data=await request('search',{role,country:location,city,type,sources:current.next||sources,page:current.page+1,internCursor:current.internCursor});
     if(current!==found)return;
     current.page++;
     current.next=data.next;current.internCursor=data.internCursor;
@@ -244,70 +256,122 @@ async function fetchPage(current) {
     for(const j of data.rows)if(!seen.has(canon(j.url))) {current.rows.push(j);seen.add(canon(j.url));}
     for(const r of data.reports){
       const prev=current.reports.find(x=>x.source===r.source);
-      if(prev){
-        prev.count=(prev.count||0)+(r.count||0);
-        prev.unknown=(prev.unknown||0)+(r.unknown||0);
-        prev.note=r.note||prev.note;
-      } else current.reports.push(r);
+      if(prev)Object.assign(prev,r);else current.reports.push(r);
     }
     remember(current);
   }catch{current.error='Search failed. Check the launcher and retry.';}
   finally{current.busy=false;if(S.view==='find'&&current===found)render();}
 }
+const platformName=j=>j.source==='career'?(j.ref?'Greenhouse':safeUrl(j.url)?.hostname==='jobs.lever.co'?'Lever':srcName(j.source)):srcName(j.source);
+function showRow(j,i){
+  return h`<li data-i="${i}"><div class="result"><h3><button data-act="peek" data-i="${i}">${j.title}</button></h3>
+    <p>${[j.company,j.location].filter(Boolean).join(' · ')}</p>
+    <div class="meta">${j.fresh&&h`<b>New</b>`}${outside(j.sourceUrl||j.url,platformName(j))}${[j.kind,j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div>
+    </div><div class="pay-result"><strong>${j.pay||'Pay not listed'}</strong><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></div></li>`;
+}
 function filterResults(){
-  const q=$('#filter-results').value.trim().toLowerCase(),source=$('#provider-filter').value;
-  found.filter=$('#filter-results').value;found.provider=source;
-  let n=0;
-  for(const li of document.querySelectorAll('#matches>li')){
-    const j=found.rows[li.dataset.i];
-    li.hidden=!!((source&&j.source!==source)||!([j.title,j.company,j.location,j.skills].join(' ').toLowerCase().includes(q)));
-    if(!li.hidden)n++;
+  if(!found||!$('#matches'))return;
+  const input=readFilters(), f=found;
+  const {role,city,type,location,sources}=f.query;
+  const stale=role!==input.role||city!==input.city||type!==input.type||location!==input.location||sources.join()!==input.sources.join();
+  $('#search-changed').hidden=!stale;
+  $('#result-area').hidden=stale;
+  if(stale)return;
+  let invalid=!$('#f-amount').validity.valid;
+  const pay=formPay();
+  let limit;
+  try{limit=krakenFilters.parseFilter(pay);}catch{invalid=true;}
+  if(!invalid)Object.assign(f.query,pay);
+  const q=($('#filter-results')?.value||'').toLowerCase().trim();
+  f.filter=$('#filter-results')?.value||'';
+  const counts=new Map(), visible=[];
+  let missing=0, total=0;
+  for(let i=0;i<f.rows.length;i++){
+    const j=f.rows[i], name=platformName(j);
+    if(!counts.has(name))counts.set(name,0);
+    if(invalid||!([j.title,j.company,j.location,j.skills].join(' ').toLowerCase().includes(q)))continue;
+    if(!krakenFilters.accepts(j.comp,limit)){
+      if(!j.comp||j.comp.currency!==limit.currency||(pay.op==='gt'?j.comp.lo:j.comp.hi)==null)missing++;
+      continue;
+    }
+    total++;counts.set(name,counts.get(name)+1);
+    if(!f.provider||name===f.provider)visible.push(showRow(j,i));
   }
-  $('#result-count').textContent=n+(n===1?' match':' matches');
+  $('#matches').innerHTML=put(visible);
+  $('#result-count').textContent=visible.length+(visible.length===1?' match':' matches');
+  $('#pay-applied').textContent=invalid?'Check the amount':payString(pay);
+  $('#pay-unknown').textContent=missing?missing+' '+(missing===1?'posting omitted':'postings omitted')+' without comparable pay in '+pay.currency+'.':'';
+  $('#platform-tabs').innerHTML=put([['',total],...[...counts].sort(([a],[b])=>a.localeCompare(b))].map(([name,n])=>
+    h`<button class="chip" data-act="sourceOnly" data-name="${name}" aria-pressed="${name===f.provider}">${name||'All platforms'} ${n}</button>`));
+  const noMatches=$('#no-matches');
+  noMatches.hidden=!!(visible.length||f.busy||f.error);
+  const linksOnly=f.reports.length&&f.reports.every(r=>r.note==='Direct link only');
+  noMatches.textContent=invalid?'Enter a non-negative amount with up to two decimals.':
+    linksOnly?'Selected boards only offer direct links here. Open one below or include a live feed.':
+    f.rows.length?'No postings meet all the selected filters. Try another platform or adjust the amount.':
+    f.next?.length?'No matches on this page. Load more to keep looking.':'No matching postings returned. Try a different keyword, location or job type.';
+  const save=$('[data-act=pin]');
+  if(save){
+    save.disabled=invalid;
+    save.textContent=S.searches.some(p=>sameQuery(p,f.query))?'Remove saved search':'Save this search';
+  }
 }
 function showFind(){
-  const m=S.me, links=liveLinks(m.role,m.city||m.location,m.type,30);
-  const unknown=found?.reports.reduce((n,r)=>n+(r.unknown||0),0)||0;
+  const f=found, m=f?.query||BASE,links=liveLinks(m.role,m.city||m.location,m.type,30);
   const boards=m.role?SOURCES.filter(x=>m.sources.includes(x.id)&&links[x.id]):[];
-  const selected=id=>new Raw(m.sources.includes(id)?' checked':'');
-  const f=found, rows=f?.rows||[];
-  const linksOnly=f?.reports.length>0&&f.reports.every(r=>r.note==='Direct link only');
-  return h`<section class="field band"><h1>Find jobs</h1>
-    <form data-sub="search">
-    <div class="searchform"><label>Role or keyword<input id="f-role" maxlength="100" autocomplete="off" required placeholder="e.g. Graphic designer" value="${m.role}"></label>
+  const selector=s=>h`<label class="ck"><input type="checkbox" name="platform" data-chg="platform" value="${s.id}"${new Raw(m.sources.includes(s.id)?' checked':'')}>${s.name}</label>`;
+  const live=['internshala','youth','himalayas','career'];
+  return h`<section class="field band discover"><h1>Find jobs</h1>
+    <form id="search-form" data-sub="search" autocomplete="off">
+    <div class="searchform"><label>Role or keyword<input id="f-role" maxlength="100" required placeholder="Enter a job role" value="${m.role}"></label>
     <label>Job type<select id="f-type" data-chg="pay">${opts(TYPES,m.type)}</select></label>
     <label>Country<input id="f-loc" maxlength="64" placeholder="Any country" value="${m.location}"></label>
     <label>City (optional)<input id="f-city" maxlength="64" value="${m.city||''}"></label>
-    </div>
-    <div class="payform">
-      <label><span id="pay-name">Salary or stipend</span><select id="f-op" data-chg="pay">${opts(OPS,m.op)}</select></label>
-      <label>Amount<input type="number" min="0" max="9999999999" step="0.01" id="f-amount" inputmode="decimal" placeholder="10,000" value="${m.amount}"></label>
-      <label>Currency<select id="f-currency" data-chg="pay">${opts(MONEY,m.currency)}</select></label>
-      <label>Pay period<select id="f-period">${opts(PERIODS,m.period)}</select></label>
-    </div>
-    <div class="row query-run"><small id="pay-help"></small>
-    <button ${new Raw(f?.busy?'disabled':'')}>${f?.busy?'Searching…':'Search jobs'}</button></div>
-    <details><summary>Choose sources · ${m.sources.length} selected</summary><div class="stat">${SOURCES.map(s=>h`<label class="ck"><input type="checkbox" name="platform" data-chg="platform" value="${s.id}"${selected(s.id)}>${s.name}</label>`)}</div></details>
-    <small>Internshala and Youth4work cover India. Leave City blank to include remote jobs from Himalayas.</small></form></section>
-    <div class="band split"><section class="grid">
-    ${!f?h`<h2>Search by role</h2><p>Enter a role and select Search jobs. No résumé or job list is needed. Open any result to see its details, then save the ones you want to track.</p>`:h`
-    <h2>${f.query.role} · <span id="result-count">${rows.length} ${rows.length===1?'match':'matches'}</span></h2>
-    <div class="meta">${[TYPES[f.query.type],f.query.city,f.query.location,payString(f.query)].filter(Boolean).map(x=>h`<span>${x}</span>`)}</div>
-    ${unknown>0&&h`<small>${unknown} ${unknown===1?'posting had':'postings had'} no comparable pay in ${f.query.currency}.</small>`}
+    <button type="submit">Search jobs</button></div>
+    <details><summary>Choose platforms · ${m.sources.length} selected</summary>
+      <h3>Live results</h3><div class="stat">${live.map(id=>selector(sourceById(id)))}</div>
+      <small>Internshala and Youth4work cover India. Leave City blank for remote jobs on Himalayas.</small>
+      <h3>External searches</h3><div class="stat">${SOURCES.filter(s=>!live.includes(s.id)).map(selector)}</div>
+      <small>Open these sites directly or configure indexed web search in Setup.</small>
+    </details>
+    </form></section>
+    <section class="pay-panel">
+      <div class="payform">
+        <label><span id="pay-name">Salary or stipend</span><select id="f-op" data-chg="pay">${opts(OPS,m.op==='lt'?'lt':'gt')}</select></label>
+        <label>Amount<input type="number" min="0" max="9999999999" step="0.01" id="f-amount" inputmode="decimal" placeholder="Any amount" value="${m.amount}" form="search-form" autocomplete="off"></label>
+        <label>Currency<select id="f-currency" data-chg="pay">${opts(MONEY,m.currency)}</select></label>
+        <label>Pay period<select id="f-period" data-chg="pay">${opts(PERIODS,m.period)}</select></label>
+        <button class="link" data-act="clearPay">Clear pay</button>
+      </div>
+      <small id="pay-help"></small>
+    </section>
+    ${f&&h`<p class="band" id="search-changed" hidden>Search again to load postings for your new role, location or platforms.</p>`}
+    <div id="result-area" class="band split"><section class="grid">
+    ${!f?h`<h2>Search across platforms</h2><p>Enter a role to see live postings from Internshala, Youth4work, Himalayas and employer career pages. Select a platform in the results to narrow the list.</p>`:h`
+    <h2>${f.query.role} · <span id="result-count" role="status"></span></h2>
+    <div class="meta">${[TYPES[f.query.type],f.query.city,f.query.location].filter(Boolean).map(x=>h`<span>${x}</span>`)}<b id="pay-applied"></b></div>
     ${f.error&&h`<p class="warn">${f.error}</p>`}
-    ${rows.length>0&&h`<div class="g2"><label>Filter results<input id="filter-results" value="${f.filter||''}" type="search" placeholder="Company, location or skill"></label><label>Source<select id="provider-filter" data-chg="filter">${opts({'':'All sources',...Object.fromEntries(rows.map(j=>[j.source,srcName(j.source)]))},f.provider||'')}</select></label></div>`}
-    <ul class="list" id="matches">${rows.map((j,i)=>h`<li data-i="${i}"><div class="result"><h3><button data-act="peek" data-i="${i}">${j.title}</button></h3><p>${[j.company,j.location].filter(Boolean).join(' · ')}</p>
-      <div class="meta">${j.fresh&&h`<b>New</b>`}${outside(j.sourceUrl||j.url,srcName(j.source))}${[j.kind,j.pay||'Pay not listed',j.postedAt?'Posted '+ago(j.postedAt):j.updatedAt?'Updated '+ago(j.updatedAt):''].filter(Boolean).map(t=>h`<span>${t}</span>`)}</div></div><button class="alt" data-act="peek" data-i="${i}">${saved(j)?'Saved':'Details'}</button></li>`)}</ul>
-    ${f.busy?h`<p role="status" class="busy">Checking sources…</p>`:!rows.length&&h`<p>${linksOnly?'These boards open on their own sites. Choose Internshala, Youth4work, Himalayas or company career pages to see results here.':f.next?.length?'No matches yet. Load more results or adjust the filters.':'No matches on these pages. Try a shorter role, a different type or a wider location.'}</p>`}
+    <div id="platform-tabs" class="chips" role="group" aria-label="Filter by hiring platform"></div>
+    ${f.rows.length>0&&h`<label>Filter these results<input id="filter-results" value="${f.filter||''}" type="search" placeholder="Company, location or skill"></label>`}
+    <small id="pay-unknown"></small>
+    <ul class="list" id="matches"></ul>
+    <p id="no-matches" hidden></p>
+    ${f.busy&&h`<p role="status" class="busy">Checking platforms…</p>`}
     ${!f.busy&&f.next?.length>0&&h`<button class="alt" data-act="more">Load more</button>`}`}
     </section><aside class="grid">
     ${pinned()}
-    ${boards.length>0 && h`<h2>Search other sites</h2><small>These open the job boards directly. Confirm the role, type and pay on each site.</small>
+    ${f?.reports.some(r=>r.note!=='Direct link only')&&h`<h2>Platform status</h2><ul class="steps report">${f.reports.filter(r=>r.note!=='Direct link only').map(r=>h`<li><b>${srcName(r.source)}</b><span>${r.note||'Checked'}</span></li>`)}</ul>`}
+    ${boards.length>0 && h`<h2>Open job boards</h2><small>External searches use your role. Confirm type and pay on the site.</small>
     ${boards.map(s=>h`<a class="btn alt" href="${links[s.id]}" target="_blank" rel="noopener noreferrer">${s.name} ↗</a>`)}`}
-    ${f?.reports.length>0&&h`<h2>Sources checked</h2><ul class="steps report">${f.reports.map(r=>h`<li><b>${srcName(r.source)}</b><span>${[r.count,r.note].filter(x=>x||x===0).join(' · ')}</span></li>`)}</ul>`}
-    <small>Internshala, Youth4work, Himalayas and employer feeds work without a key. Other boards open as links unless optional indexed search is configured.</small></aside></div>`;
+    </aside></div>`;
 }
+
 const findActions={
+  sourceOnly:e=>{found.provider=e.dataset.name;filterResults();},
+  clearPay:()=>{
+    const amount=$('#f-amount');amount.value='';amount.dataset.t=1;
+    updatePay();amount.focus();
+  },
   more:()=>fetchPage(found),
   dismiss:()=>preview.close(),
   peek:async e=>{
@@ -420,9 +484,8 @@ function render() {
   main.innerHTML = put(V[S.view]());
   if(checked){
     for(const box of document.querySelectorAll('input[name=platform]')){box.checked=checked.includes(box.value);box.dataset.t=1;}
-    main.querySelector('summary').textContent='Choose sources · '+checked.length+' selected';
+    main.querySelector('summary').textContent='Choose platforms · '+checked.length+' selected';
   }
-  if(S.view==='find'&&$('#filter-results'))filterResults();
   for (const [id, v] of typed) { const e = $('#' + id); if (e) { e.value = v; e.dataset.t = 1; } }
   if (keep) { const e = document.getElementById(keep.id); if (e) { if (!keep.box && e.value !== keep.v) e.value = keep.v; e.focus({ preventScroll: true }); try { e.setSelectionRange(keep.a, keep.b); } catch {} } }
   updatePay();
@@ -454,7 +517,7 @@ function drawSheet() {
 }
 function openJob(id) { S.open = id; S.sure = ''; sheet.innerHTML = ''; if (!sheet.open) sheet.showModal(); drawSheet(); sheet.scrollTop = 0; }
 function openAdd() {
-  S.open = 'add'; sheet.innerHTML = put(h`<div class="shead"><h2>Add a job</h2><button class="alt" data-act="close">Close</button></div><form class="sbody" data-sub="add"><section><label>Link to the posting<input id="a-url" type="url" placeholder="https://"></label><label>Job description<textarea id="a-jd" placeholder="Paste everything from the posting"></textarea></label><div class="g2"><label>Title<input id="a-title" required></label><label>Company<input id="a-company"></label><label>Location<input id="a-location"></label><label>Role group<input id="a-role" value="${S.me.role}"></label><label>Pay or stipend<input id="a-pay"></label><label>Deadline<input id="a-deadline" type="date"></label><label>Apply by email to<input id="a-email" type="email"></label><label>Status<select id="a-stage">${opts(Object.fromEntries(STAGES), 'saved')}</select></label></div><div><button>Add job</button></div></section></form>`);
+  S.open = 'add'; sheet.innerHTML = put(h`<div class="shead"><h2>Add a job</h2><button class="alt" data-act="close">Close</button></div><form class="sbody" data-sub="add"><section><label>Link to the posting<input id="a-url" type="url" placeholder="https://"></label><label>Job description<textarea id="a-jd" placeholder="Paste everything from the posting"></textarea></label><div class="g2"><label>Title<input id="a-title" required></label><label>Company<input id="a-company"></label><label>Location<input id="a-location"></label><label>Role group<input id="a-role" value="${found?.query.role||''}"></label><label>Pay or stipend<input id="a-pay"></label><label>Deadline<input id="a-deadline" type="date"></label><label>Apply by email to<input id="a-email" type="email"></label><label>Status<select id="a-stage">${opts(Object.fromEntries(STAGES), 'saved')}</select></label></div><div><button>Add job</button></div></section></form>`);
   sheet.append(tEl); if (!sheet.open) sheet.showModal(); $('#a-url').focus();
 }
 const closeSheet = async () => { document.activeElement?.blur?.(); sheet.close(); };
@@ -493,7 +556,7 @@ function save(filename,data) {
 }
 const C = {
   pay:updatePay,
-  filter:filterResults,
+
   companyProfile:e=>{
     let p=profile(S.company);
     if(e.dataset.k==='website' && e.value.trim() && !ext(e.value)){
@@ -504,7 +567,7 @@ const C = {
     persist();
     if(e.dataset.k==='website')render();
   },
-  platform:e=>{e.closest('details').querySelector('summary').textContent='Choose sources · '+document.querySelectorAll('input[name=platform]:checked').length+' selected';},
+  platform:e=>{e.closest('details').querySelector('summary').textContent='Choose platforms · '+document.querySelectorAll('input[name=platform]:checked').length+' selected';},
   stage: e => { setStage(e.dataset.id,e.value); if (sheet.open) drawSheet(); },
   trackRole: e => {S.trackRole=e.value;render();},
   me: e => { const n = e.type === 'number', v = n ? Math.min(+e.max, Math.max(+e.min, Math.round(+e.value) || +e.min)) : e.value.trim(); if (n) e.value = v; saveMe({ [e.dataset.k]: v }); },
@@ -543,10 +606,11 @@ const SUB = { search: runSearch, add: async () => { const g = k => $('#a-' + k).
 const safe = (fn, e, ev) => Promise.resolve().then(() => fn?.(e, ev)).catch(x => { console.error(x); toast('Something went wrong. Try again.'); });
 document.addEventListener('click', ev => { const e = ev.target.closest('[data-act]'); if (e && !e.disabled) safe(A[e.dataset.act], e, ev); });
 document.addEventListener('change', ev => { const e = ev.target; if (e.dataset.chg) safe(C[e.dataset.chg], e, ev); });
-document.addEventListener('input', ev => { const e = ev.target; e.dataset.t = 1; if(e.id==='company-filter'){S.companyFilter=e.value;render();return;} if(e.id==='filter-results') {filterResults();return;} if (e.dataset.inp === 'q') { S.q = e.value; render(); } });
+document.addEventListener('input', ev => { const e = ev.target; e.dataset.t = 1; if(e.id==='company-filter'){S.companyFilter=e.value;render();return;} if(e.id==='filter-results'){filterResults();return;}
+  if(e.closest('#search-form, .pay-panel')){updatePay();return;} if (e.dataset.inp === 'q') { S.q = e.value; render(); } });
 document.addEventListener('submit', ev => { ev.preventDefault(); safe(SUB[ev.target.dataset.sub], ev.target); });
 for (const t of ['dragover', 'dragleave', 'drop']) document.addEventListener(t, ev => { const d = ev.target.closest?.('#drop'); if (t !== 'dragleave') ev.preventDefault(); $('#drop')?.classList.toggle('on', !!d && t === 'dragover'); if (t === 'drop' && d) upload(ev.dataTransfer.files[0]); });
-const route = () => { const v = location.hash.slice(1), was = S.view; S.view = Object.hasOwn(VIEWS,v) ? v : 'today'; S.sure = ''; render(); if (was && was !== S.view) scrollTo(0, 0); };
+const route = () => { const v = location.hash.slice(1), was = S.view; S.view = Object.hasOwn(VIEWS,v) ? v : 'find'; S.sure = ''; render(); if (was && was !== S.view) scrollTo(0, 0); };
 addEventListener('hashchange', route);
 
 async function start() {

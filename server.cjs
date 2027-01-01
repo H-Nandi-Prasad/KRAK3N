@@ -11,11 +11,11 @@ const dir = path.join(__dirname, 'private');
 const filename = path.join(dir, 'job-desk.json');
 const files = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/app.css', 'app.css'],
-  ['/lib.js','lib.js'], ['/app.js','app.js'], ['/local.js','local.js'],
+  ['/filters.js','filters.cjs'], ['/lib.js','lib.js'], ['/app.js','app.js'], ['/local.js','local.js'],
   ['/vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.min.mjs'],
   ['/vendor/pdfjs/pdf.worker.min.mjs','vendor/pdfjs/pdf.worker.min.mjs']
 ]);
-const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css' };
+const types = { '.html':'text/html', '.js':'text/javascript', '.cjs':'text/javascript', '.mjs':'text/javascript', '.css':'text/css' };
 let version = randomUUID();
 const discovery = require('./search.cjs');
 const server = http.createServer(async (req,res) => {
@@ -44,7 +44,7 @@ const server = http.createServer(async (req,res) => {
       if (req.headers['x-job-desk'] !== 'local') return end(403);
       res.setHeader('Content-Type', 'application/json');
       if (req.method === 'GET') {
-        const data = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')) : {app:'job-desk',me:{},jobs:[]};
+        const data = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')) : {app:'job-desk',me:{},jobs:[],resumes:[],companies:[],searches:[]};
         return end(200,JSON.stringify({version,data}));
       }
       if (req.method !== 'PUT' || req.headers.origin !== origin) return end(403);

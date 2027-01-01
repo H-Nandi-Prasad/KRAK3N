@@ -42,7 +42,7 @@ const workspace = (() => {
     const result = await r.json();
     version = result.version;
     const data = validate(result.data);
-    status('Saved locally');
+    status(data.jobs.length||data.resumes.length||data.searches.length||Object.keys(data.me).length?'Saved locally':'Local workspace');
     return data;
   }
   function persist(data) {
