@@ -102,14 +102,14 @@ const itemKey = i => i.source === 'indeed' && i.company ? [low(i.title), low(i.c
 const SENIOR = /\b(senior|sr|lead|manager|principal|head|director|architect|staff|l[2-5]|[3-9]\+? years?)\b/i;
 const tooSenior = (title, role) => SENIOR.test(title) && !SENIOR.test(role);
 const liveLinks = (role, loc, type, days) => {
-  const q = encodeURIComponent, intern = type !== 'fresher', r = role + (intern && !/intern/i.test(role) ? ' intern' : '');
+  const q = encodeURIComponent, intern = type === 'intern', r = role + (intern && !/intern/i.test(role) ? ' intern' : '');
   return {
     linkedin: `https://www.linkedin.com/jobs/search/?keywords=${q(r)}&location=${q(loc)}&f_TPR=r${days * 86400}&f_E=${type === 'fresher' ? 2 : type === 'intern' ? 1 : '1%2C2'}&sortBy=DD`,
     naukri: `https://www.naukri.com/${slug(role)}${intern ? '-internship' : ''}-jobs-in-${slug(loc)}?jobAge=${days}${intern ? '' : '&experience=0'}`,
     indeed: `https://in.indeed.com/jobs?q=${q(r)}&l=${q(loc)}&sort=date&fromage=${days}`,
     internshala: intern ? `https://internshala.com/internships/keywords-${q(role)}/` : `https://internshala.com/fresher-jobs/keywords-${q(role)}/`,
     unstop: intern ? 'https://unstop.com/internships' : 'https://unstop.com/jobs',
-    career: `https://www.google.com/search?q=${q(`${role} ${intern ? 'intern' : 'fresher'} ${loc} (site:greenhouse.io OR site:lever.co OR site:myworkdayjobs.com OR site:ashbyhq.com)`)}&tbs=qdr:${days <= 1 ? 'd' : days <= 7 ? 'w' : 'm'}`,
+    career: `https://www.google.com/search?q=${q(`${role} ${intern ? 'intern' : type === 'both' ? '(intern OR fresher)' : 'fresher'} ${loc} (site:greenhouse.io OR site:lever.co OR site:myworkdayjobs.com OR site:ashbyhq.com)`)}&tbs=qdr:${days <= 1 ? 'd' : days <= 7 ? 'w' : 'm'}`,
   };
 };
 /* Common signs of a fake internship. */

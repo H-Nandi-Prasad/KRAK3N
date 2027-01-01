@@ -1,0 +1,27 @@
+# Local configuration, downloads and personal files
+.env*
+!.env.example
+*.pem
+*.key
+*.local.*
+*.log
+*.pdf
+*.docx
+*.csv
+*.xlsx
+*.eml
+*.ics
+*.txt
+*.doc
+*.sqlite*
+*.json
+!package.json
+!package-lock.json
+*.zip
+private/
+backups/
+data/
+resumes/
+node_modules/
+.DS_Store
+Thumbs.db
