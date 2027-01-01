@@ -172,7 +172,7 @@ const V = {
     <div class="band split"><section class="grid">${S.jobs.length ? h`<h2>Do these next</h2>${a.length ? h`<ul class="list">${a.slice(0, 12).map(x => h`<li><div><h3><button data-act="open" data-id="${x.j.id}">${title(x.j)}</button></h3><div class="meta"><b>${x.what}</b><span>${srcName(x.j.source)}</span></div></div><div class="row">${x.k === 1 && h`<button class="alt" data-act="snooze" data-id="${x.j.id}">In 3 days</button>`}<button data-act="open" data-id="${x.j.id}">${x.act}</button></div></li>`)}</ul>${a.length > 12 && h`<a href="#track">See all applications</a>`}` : h`<p>All clear. Search for new postings, or message someone at a company you have applied to.</p>`}` : h`<h2>Get started</h2><ul class="steps"><li><div><h3>Select a role and location</h3><small>Open searches on job boards and save interesting roles here.</small></div><a class="btn alt" href="#find">Find jobs</a></li><li><div><h3>Add a résumé</h3><small>Keep your PDF locally and prepare tailored writing requests.</small></div><a class="btn alt" href="#resumes">Resumes</a></li><li><div><h3>Restore a backup</h3><small>Bring over your saved applications and profile.</small></div><a class="btn alt" href="#setup">Setup</a></li></ul>`}</section>
     <aside class="grid" style="align-content:start"><h2>This week</h2><div class="bar"><span>Applications sent</span><b>${week} / ${S.me.target}</b><i><b style="width:${Math.min(100, week / t * 100)}%"></b></i></div>
     ${by.length > 0 && h`<h2>Your replies by platform</h2>${by.map(x => h`<div class="bar"><span>${x.n}</span><b>${x.r} of ${x.all}</b><i><b style="width:${x.r / x.all * 100}%"></b></i></div>`)}`}
-    <h2>Your desk</h2><ul class="steps">${STAGES.map(([id,label])=>h`<li><span>${label}</span><b>${S.jobs.filter(j=>j.stage===id).length}</b></li>`)}</ul><a href="#setup">Back up your data</a></aside></div>`;
+    <h2>Application status</h2><ul class="steps">${STAGES.map(([id,label])=>h`<li><span>${label}</span><b>${S.jobs.filter(j=>j.stage===id).length}</b></li>`)}</ul><a href="#setup">Back up your data</a></aside></div>`;
   },
   find() {
     const m=S.me, sources=SOURCES.filter(s=>m.sources.includes(s.id));
@@ -279,7 +279,7 @@ const A = {
     render(); await persist();
   },
   csv: () => save('job-applications.csv', csv([['Title', 'Company', 'Location', 'Role', 'Platform', 'Status', 'Saved', 'Applied', 'Next step', 'Next date', 'Deadline', 'Pay', 'Contact', 'Email', 'Link', 'Notes'], ...S.jobs.map(j => [j.title, j.company, j.location, j.role, srcName(j.source), stageName(j.stage), ymd(j.addedAt), j.appliedAt ? ymd(j.appliedAt) : '', j.nextWhat, j.nextAt, j.deadline, j.pay, j.contact, j.email, j.url, j.notes])])),
-  backup: () => save('job-desk-backup.json',JSON.stringify(snapshot())),
+  backup: () => save('kraken-backup.json',JSON.stringify(snapshot())),
 };
 function save(filename,data) {
   downloadFile(filename,data,filename.endsWith('csv')?'text/csv;charset=utf-8':'application/json');
@@ -303,7 +303,7 @@ const C = {
     const file=e.files[0];e.value='';if (!file) return;
     let d;
     try { d=workspace.validate(JSON.parse(await file.text())); }
-    catch { return toast('Choose a valid Job Desk JSON backup. No changes made.'); }
+    catch { return toast('Choose a valid Kraken JSON backup. No changes made.'); }
     const jobs=d.jobs.filter(j=>!job(j.id) && (!j.url || !S.jobs.some(x=>x.url===j.url)));
     const resumes=d.resumes.filter(r=>!S.resumes.some(x=>x.id===r.id));
     if (!confirm(`Add ${plural(jobs.length,'job')} and ${plural(resumes.length,'résumé')}? Existing records will be kept.`)) return;
@@ -341,7 +341,7 @@ async function start() {
     $('#add').disabled=false;
   } catch (err) {
     $('#save-state').textContent='Unavailable';
-    main.innerHTML=put(h`<section class="field band grid"><h1>Open Job Desk</h1><p>${location.protocol==='file:' ? 'Double-click Start Job Desk.cmd in this folder. Keep its window open while using the app.' : 'Unable to load your data. Check the launcher and private/job-desk.json before trying again.'}</p></section>`);
+    main.innerHTML=put(h`<section class="field band grid"><h1>Open Kraken</h1><p>${location.protocol==='file:' ? 'Double-click Start Kraken.cmd in this folder. Keep its window open while using the app.' : 'Unable to load your data. Check the launcher and private/job-desk.json before trying again.'}</p></section>`);
     console.error(err);
   }
 }

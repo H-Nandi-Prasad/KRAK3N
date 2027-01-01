@@ -61,11 +61,11 @@ const server = http.createServer(async (req,res) => {
   }
 });
 server.on('error', e => {
-  console.error(e.code === 'EADDRINUSE' ? 'Port in use. If Job Desk is already open, use its existing window at ' + origin : e.message);
+  console.error(e.code === 'EADDRINUSE' ? 'Port in use. If Kraken is already open, use its existing window at ' + origin : e.message);
   process.exitCode = 1;
 });
 server.listen(port,'127.0.0.1', () => {
-  console.log('Job Desk is running at ' + origin + '\nKeep this window open. Press Ctrl+C to stop.');
+  console.log('Kraken is running at ' + origin + '\nKeep this window open. Press Ctrl+C to stop.');
   if (process.argv.includes('--open') && process.platform === 'win32') {
     spawn('explorer.exe', [origin + '/'], {windowsHide:true}).on('error', () => console.log('Open ' + origin + ' in your browser.'));
   }

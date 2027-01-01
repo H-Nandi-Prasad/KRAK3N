@@ -7,7 +7,7 @@ const workspace = (() => {
   const validId = x => typeof x === 'string' && /^[a-z0-9_-]{1,100}$/i.test(x);
   const stringFields = (obj,keys) => keys.every(k => obj[k] == null || typeof obj[k] === 'string');
   function validate(data) {
-    if (data?.app !== 'job-desk' || !Array.isArray(data.jobs)) throw Error('Invalid Job Desk backup.');
+    if (data?.app !== 'job-desk' || !Array.isArray(data.jobs)) throw Error('Invalid Kraken backup.');
     const me = data.me ?? {}, resumes = data.resumes ?? [];
     if (!me || typeof me !== 'object' || Array.isArray(me) || !Array.isArray(resumes) ||
         !stringFields(me,['role','type','location','name','about']) ||
@@ -32,7 +32,7 @@ const workspace = (() => {
   }
   async function load() {
     const r = await fetch('/records', {headers});
-    if (!r.ok) throw Error('Open Job Desk with its launcher.');
+    if (!r.ok) throw Error('Open Kraken with its launcher.');
     const result = await r.json();
     version = result.version;
     const data = validate(result.data);
@@ -96,7 +96,7 @@ function emailFile(j,r) {
     return btoa(binary);
   };
   const wrap = s => s.match(/.{1,76}/g)?.join('\r\n') || '';
-  const boundary = 'jobdesk-' + crypto.randomUUID();
+  const boundary = 'kraken-' + crypto.randomUUID();
   const lines = ['X-Unsent: 1','To: ' + (j.email || '').replace(/[\r\n]/g,''),
     'Subject: =?UTF-8?B?' + encoded(j.mailSubject || j.title) + '?=', 'MIME-Version: 1.0',
     'Content-Type: multipart/mixed; boundary="' + boundary + '"','','--' + boundary,
@@ -110,7 +110,7 @@ function calendarFile(j) {
   const esc = s => s.replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,'\\$&');
   const stamp = d => d.toISOString().replace(/[-:]/g,'').replace(/\.\d+Z/,'Z');
   const start = new Date(j.meetAt);
-  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Job Desk//Local//EN','BEGIN:VEVENT',
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Kraken//Local//EN','BEGIN:VEVENT',
     'UID:'+j.id+'@job-desk.local','DTSTAMP:'+stamp(new Date()),'DTSTART:'+stamp(start),
     'DTEND:'+stamp(new Date(+start+3600000)),'SUMMARY:'+esc([j.title,j.company].filter(Boolean).join(' at ')),
     'BEGIN:VALARM','TRIGGER:-PT1H','ACTION:DISPLAY','DESCRIPTION:Interview','END:VALARM','END:VEVENT','END:VCALENDAR',''];
